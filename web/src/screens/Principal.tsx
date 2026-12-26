@@ -602,7 +602,7 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
   );
 
   return (
-    <Layout user={user} onLogout={onLogout} title="Principal" lanStatus={status} onPair={onPair} onResetRole={onResetRole} bottomNav={bottomNav}>
+    <Layout user={user} onLogout={onLogout} title="Principal" lanStatus={status} onPair={onPair} onResetRole={onResetRole} bottomNav={bottomNav} notifications={inventory.filter(i => i.qty <= i.minStock).map(i => ({ id: i.id, title: "Stock bajo", message: `${i.name}: ${i.qty} ${i.unit} (mínimo ${i.minStock})` }))}>
       {tab === "POS" && (
         <div className="pos-layout">
           <div>
