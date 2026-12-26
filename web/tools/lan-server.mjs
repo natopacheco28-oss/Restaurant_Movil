@@ -139,7 +139,11 @@ const server = http.createServer(async (req, res) => {
     const sale = body && typeof body.sale === 'object' ? body.sale : null;
     if (!sale || typeof sale.saleId !== 'string') return sendJson(res, 400, { ok: false });
     const orderIds = Array.isArray(body.orderIds) ? body.orderIds : (Array.isArray(sale.orderIds) ? sale.orderIds : []);
-    for (const id of orderIds) orders.delete(id);
+    const chargedAt = typeof sale.createdAt === 'number' ? sale.createdAt : Date.now();
+    for (const id of orderIds) {
+      const existing = orders.get(id);
+      if (existing) { existing.charged = true; existing.chargedAt = chargedAt; }
+    }
     sales.set(sale.saleId, sale);
     broadcast('SALE_CREATED', { sale, orderIds });
     return sendJson(res, 200, { ok: true, saleId: sale.saleId });

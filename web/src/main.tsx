@@ -1,7 +1,13 @@
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import '@astryxdesign/core/reset.css'
+import '@astryxdesign/core/astryx.css'
+import { Theme } from '@astryxdesign/core/theme'
+import { themes, defaultThemeSlug } from './astryx-themes'
 import App from './App.tsx'
 
 createRoot(document.getElementById('root')!).render(
-  <App />,
+  <Theme theme={themes[defaultThemeSlug]}>
+    <App />
+  </Theme>,
 )

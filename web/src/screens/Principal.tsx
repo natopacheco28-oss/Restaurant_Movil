@@ -580,7 +580,7 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
     return { closed: toList(closed), open: toList(open) };
   }, [orders]);
   const counterOrders = useMemo(
-    () => orders.filter(o => !isTableOrder(o)).sort((a, b) => b.createdAt - a.createdAt),
+    () => orders.filter(o => !isTableOrder(o) && !o.charged).sort((a, b) => b.createdAt - a.createdAt),
     [orders],
   );
 
@@ -704,6 +704,7 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
                   <div>
                     <strong>#{o.orderId.slice(0, 6)}</strong> · {serviceLabel(svc)} · {o.tableName} · {o.items.map(i => `${i.name} x${i.qty}`).join(", ")}
                     {o.accountClosed && <span className="badge" style={{ marginLeft: 8, background: "var(--color-success-soft)", color: "var(--color-success)" }}>Cuenta cerrada por mesero</span>}
+                    {o.charged && <span className="badge" style={{ marginLeft: 8, background: "var(--color-primary-soft, #e0e7ff)", color: "var(--color-primary)" }}>Cobrado</span>}
                     {o.customerName && <div className="muted" style={{ fontSize: "0.8rem" }}>Cliente: {o.customerName}{o.customerPhone ? ` · ${o.customerPhone}` : ""}{o.customerAddress ? ` · ${o.customerAddress}` : ""}</div>}
                     {o.items.some(i => i.modifiers && Object.keys(i.modifiers).length) && (
                       <div className="muted" style={{ fontSize: "0.75rem" }}>
@@ -738,7 +739,7 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
                       <span className="muted" style={{ fontSize: "0.78rem" }}>
                         {o.accountClosed ? "Cuenta cerrada: cobrar en Cobros" : "El mesero debe cerrar la cuenta"}
                       </span>
-                    ) : (o.status !== "CANCELADO" ? (
+                    ) : (!o.charged && o.status !== "CANCELADO" ? (
                       <button className="btn btn-primary btn-sm" onClick={() => openCharge([o], "Cobrar comanda")}>Cobrar</button>
                     ) : null)}
                     <button className="btn btn-sm" onClick={() => handlePrintOrders([o])}>Imprimir</button>

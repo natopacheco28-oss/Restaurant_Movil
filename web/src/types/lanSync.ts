@@ -41,6 +41,8 @@ export interface LanOrder {
   createdByName: string;
   items: OrderItem[];
   status: KdsStatus;
+  charged?: boolean;
+  chargedAt?: number;
   createdAt: number;
   updatedAt: number;
 }

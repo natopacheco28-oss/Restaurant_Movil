@@ -79,7 +79,8 @@ export function LanProvider({ config, onResetRole, onConfigUpdate, children }: {
       setOrders(prev => prev.map(o => (ids.has(o.orderId) || o.tableId === ev.payload.tableId) ? { ...o, accountClosed: true, accountClosedAt: ev.payload.closedAt } : o));
     } else if (ev.type === "SALE_CREATED") {
       const ids = new Set(ev.payload.orderIds || []);
-      setOrders(prev => prev.filter(o => !ids.has(o.orderId)));
+      const chargedAt = ev.payload.sale?.createdAt || Date.now();
+      setOrders(prev => prev.map(o => ids.has(o.orderId) ? { ...o, charged: true, chargedAt } : o));
       setSales(prev => prev.some(s => s.saleId === ev.payload.sale.saleId) ? prev : [ev.payload.sale, ...prev]);
     } else if (ev.type === "TABLE_CLOSED") {
       setOrders(prev => prev.filter(o => o.tableId !== ev.payload.tableId));
@@ -170,7 +171,8 @@ export function LanProvider({ config, onResetRole, onConfigUpdate, children }: {
           });
           await addSub("saleCreated", (data: { sale: Sale; orderIds: string[] }) => {
             const ids = new Set(data.orderIds || []);
-            setOrders(prev => prev.filter(o => !ids.has(o.orderId)));
+            const chargedAt = data.sale?.createdAt || Date.now();
+            setOrders(prev => prev.map(o => ids.has(o.orderId) ? { ...o, charged: true, chargedAt } : o));
             setSales(prev => prev.some(s => s.saleId === data.sale.saleId) ? prev : [data.sale, ...prev]);
           });
         } else {
@@ -264,7 +266,8 @@ export function LanProvider({ config, onResetRole, onConfigUpdate, children }: {
 
   const payOrders = useCallback((sale: Sale) => {
     const ids = new Set(sale.orderIds);
-    setOrders(prev => prev.filter(o => !ids.has(o.orderId)));
+    const chargedAt = Date.now();
+    setOrders(prev => prev.map(o => ids.has(o.orderId) ? { ...o, charged: true, chargedAt } : o));
     setSales(prev => prev.some(s => s.saleId === sale.saleId) ? prev : [sale, ...prev]);
     const body = { sale, orderIds: sale.orderIds };
     if (isCaja) {
