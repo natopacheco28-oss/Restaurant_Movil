@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Restaurant Movil</string>
+    <string name="title_activity_main">Restaurant Movil</string>
+    <string name="package_name">com.restaurantpro.android</string>
+    <string name="custom_url_scheme">com.restaurantpro.android</string>
+</resources>

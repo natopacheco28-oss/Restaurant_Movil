@@ -1,0 +1,60 @@
+/* Design tokens — Restaurant Movil. Light theme, professional POS. */
+:root {
+  --color-bg: #f4f7fb;
+  --color-bg-grad: linear-gradient(180deg, #f4f7fb 0%, #eef2f8 100%);
+  --color-surface: #ffffff;
+  --color-surface-2: #f6f8fc;
+  --color-surface-3: #edf1f8;
+  --color-border: #e2e8f0;
+  --color-border-strong: #cbd5e1;
+  --color-text: #0f172a;
+  --color-text-2: #334155;
+  --color-text-muted: #64748b;
+  --color-primary: #2563eb;
+  --color-primary-2: #1d4ed8;
+  --color-primary-soft: #dbeafe;
+  --color-primary-glow: rgba(37, 99, 235, 0.16);
+  --color-accent: #f59e0b;
+  --color-accent-soft: #fef3c7;
+  --color-danger: #dc2626;
+  --color-danger-soft: #fee2e2;
+  --color-success: #16a34a;
+  --color-success-soft: #dcfce7;
+  --color-info: #0ea5e9;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+  --shadow-sm: 0 1px 2px rgba(15,23,42,0.04), 0 1px 3px rgba(15,23,42,0.04);
+  --shadow-md: 0 4px 12px rgba(15,23,42,0.06), 0 2px 6px rgba(15,23,42,0.04);
+  --shadow-lg: 0 12px 32px rgba(15,23,42,0.10), 0 4px 12px rgba(15,23,42,0.06);
+  --shadow-glow: 0 8px 22px rgba(37,99,235,0.20);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --dur-press: 120ms;
+  --dur-fast: 120ms;
+  --dur-popover: 160ms;
+  --dur-modal: 240ms;
+  --font: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+html { background: #f4f7fb; }
+body {
+  font-family: var(--font);
+  background: var(--color-bg-grad);
+  background-attachment: fixed;
+  color: var(--color-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-size: 15px;
+  line-height: 1.45;
+}
+button { font: inherit; cursor: pointer; border: none; }
+input, select, textarea { font: inherit; }
+a { color: var(--color-primary); text-decoration: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
