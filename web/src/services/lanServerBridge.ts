@@ -111,8 +111,8 @@ class WebLanServer implements LanServerPlugin {
   }
 }
 
-function useNative(): boolean {
+function isNativePlatformCheck(): boolean {
   try { return Capacitor.isNativePlatform(); } catch { return false; }
 }
 
-export const LanServer: LanServerPlugin = useNative() ? nativeLanServer : (new WebLanServer() as unknown as LanServerPlugin);
+export const LanServer: LanServerPlugin = isNativePlatformCheck() ? nativeLanServer : (new WebLanServer() as unknown as LanServerPlugin);
