@@ -61,9 +61,28 @@ const isTableOrder = (o: LanOrder) => !!(o.tableId || o.serviceType === "MESA");
 
 export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }: { user: User; onLogout: () => void; onPair?: () => void; onResetRole?: () => void; onUserUpdated?: (u: User) => void }) {
   const { show } = useToast();
-  const { orders, sales, createOrder, updateStatus, closeTable, payOrders, status, publishCatalog, tables, updateTables } = useLan();
+  const { orders, sales, createOrder, updateStatus, closeTable, payOrders, status, publishCatalog, tables, updateTables, config } = useLan();
   const [tab, setTab] = useState<TabId>("POS");
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("usuario");
+  const [connectedClients, setConnectedClients] = useState<{ deviceId: string; role: string }[]>([]);
+
+  // Poll connected devices for the main cash register.
+  useEffect(() => {
+    if (config.role !== "CAJA") return;
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch(`http://127.0.0.1:${config.port}/clients`);
+        if (res.ok && !cancelled) {
+          const data = await res.json();
+          setConnectedClients(Array.isArray(data.clients) ? data.clients : []);
+        }
+      } catch { /* ignore */ }
+    };
+    load();
+    const timer = window.setInterval(load, 4000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [config.role, config.port]);
 
   // ----- POS -----
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -602,7 +621,7 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
   );
 
   return (
-    <Layout user={user} onLogout={onLogout} title="Principal" lanStatus={status} onPair={onPair} onResetRole={onResetRole} bottomNav={bottomNav} notifications={inventory.filter(i => i.qty <= i.minStock).map(i => ({ id: i.id, title: "Stock bajo", message: `${i.name}: ${i.qty} ${i.unit} (mínimo ${i.minStock})` }))}>
+    <Layout user={user} onLogout={onLogout} title="Principal" lanStatus={status} onPair={onPair} onResetRole={onResetRole} bottomNav={bottomNav} connectedClients={connectedClients} notifications={inventory.filter(i => i.qty <= i.minStock).map(i => ({ id: i.id, title: "Stock bajo", message: `${i.name}: ${i.qty} ${i.unit} (mínimo ${i.minStock})`, onClick: () => setTab("Inventario") }))}>
       {tab === "POS" && (
         <div className="pos-layout">
           <div>

@@ -9,7 +9,11 @@ const PORT = Number(process.env.LAN_PORT || 8099);
 const orders = new Map();
 const sales = new Map();
 let catalog = {};
-const clients = new Set();
+const clients = new Map();
+
+function connectedClients() {
+  return Array.from(clients.values()).filter((c) => c.role !== 'CAJA');
+}
 
 function lanIp() {
   const ifaces = os.networkInterfaces();
@@ -28,7 +32,7 @@ function lanIp() {
 }
 
 function snapshot() {
-  return { orders: Array.from(orders.values()), sales: Array.from(sales.values()), tables: [], catalog };
+  return { orders: Array.from(orders.values()), sales: Array.from(sales.values()), tables: [], catalog, clients: connectedClients() };
 }
 
 function addCors(res) {
@@ -58,7 +62,7 @@ function readBody(req) {
 
 function broadcast(type, payload) {
   const msg = JSON.stringify({ eventId: crypto.randomUUID(), type, payload });
-  for (const ws of clients) {
+  for (const ws of clients.keys()) {
     if (ws.readyState === 1) {
       try { ws.send(msg); } catch { /* ignore */ }
     }
@@ -78,6 +82,9 @@ const server = http.createServer(async (req, res) => {
   if (path === '/health' && method === 'GET') {
     // Advertised IP for the QR (127.0.0.1 works with adb reverse; override with LAN_ADVERTISE_IP if exposed on the LAN).
     return sendJson(res, 200, { ok: true, ip: process.env.LAN_ADVERTISE_IP || '127.0.0.1', port: PORT });
+  }
+  if (path === '/clients' && method === 'GET') {
+    return sendJson(res, 200, { clients: connectedClients() });
   }
   if (path === '/pair' && method === 'POST') {
     await readBody(req);
@@ -165,13 +172,17 @@ server.on('upgrade', (req, socket, head) => {
   if (path !== '/ws') { socket.destroy(); return; }
   wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
 });
-wss.on('connection', (ws) => {
-  clients.add(ws);
+wss.on('connection', (ws, req) => {
+  const url = new URL(req.url || '/ws', 'http://127.0.0.1');
+  const deviceId = url.searchParams.get('deviceId') || 'desconocido';
+  const role = url.searchParams.get('role') || 'desconocido';
+  clients.set(ws, { deviceId, role, connectedAt: Date.now() });
   try {
     ws.send(JSON.stringify({ eventId: crypto.randomUUID(), type: 'SNAPSHOT', payload: snapshot() }));
   } catch { /* ignore */ }
-  ws.on('close', () => clients.delete(ws));
-  ws.on('error', () => clients.delete(ws));
+  broadcast('CLIENTS_CHANGED', { clients: connectedClients() });
+  ws.on('close', () => { clients.delete(ws); broadcast('CLIENTS_CHANGED', { clients: connectedClients() }); });
+  ws.on('error', () => { clients.delete(ws); broadcast('CLIENTS_CHANGED', { clients: connectedClients() }); });
 });
 
 server.listen(PORT, '127.0.0.1', () => {

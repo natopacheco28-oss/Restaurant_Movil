@@ -180,7 +180,7 @@ class LanHttpServer(port: Int, private val token: String?) : NanoWSD("0.0.0.0", 
 
     private val orders = ConcurrentHashMap<String, JSONObject>()
     private val sales = ConcurrentHashMap<String, JSONObject>()
-    private val clients = mutableListOf<NanoWSD.WebSocket>()
+    private val clientDevices = mutableMapOf<NanoWSD.WebSocket, JSONObject>()
     private val lock = Any()
     private var catalog: JSONObject = JSONObject()
 
@@ -193,7 +193,17 @@ class LanHttpServer(port: Int, private val token: String?) : NanoWSD("0.0.0.0", 
             sales.values.forEach { salesArr.put(it) }
             cat = catalog
         }
-        return JSONObject().put("orders", arr).put("sales", salesArr).put("tables", JSONArray()).put("catalog", cat)
+        return JSONObject().put("orders", arr).put("sales", salesArr).put("tables", JSONArray()).put("catalog", cat).put("clients", clientListJson())
+    }
+
+    fun clientListJson(): JSONArray {
+        val arr = JSONArray()
+        synchronized(lock) {
+            clientDevices.values.forEach { info ->
+                if (info.optString("role") != "CAJA") arr.put(info)
+            }
+        }
+        return arr
     }
 
     override fun serve(session: IHTTPSession): Response {
@@ -308,6 +318,9 @@ class LanHttpServer(port: Int, private val token: String?) : NanoWSD("0.0.0.0", 
                     newFixedLengthResponse(Response.Status.OK, "application/json", JSONObject().put("ok", true).put("saleId", sale.optString("saleId")).toString())
                 }
             }
+            uri == "/clients" && method == Method.GET -> {
+                newFixedLengthResponse(Response.Status.OK, "application/json", JSONObject().put("clients", clientListJson()).toString())
+            }
             uri.startsWith("/tables/") && uri.endsWith("/checkout") && method == Method.POST -> {
                 val tableId = uri.removePrefix("/tables/").removeSuffix("/checkout").trim('/')
                 val closedAt = System.currentTimeMillis()
@@ -335,7 +348,12 @@ class LanHttpServer(port: Int, private val token: String?) : NanoWSD("0.0.0.0", 
 
     override fun openWebSocket(handshake: IHTTPSession): NanoWSD.WebSocket {
         val ws = LanWebSocket(handshake, this)
-        synchronized(lock) { clients.add(ws) }
+        val deviceId = handshake.parms["deviceId"] ?: "desconocido"
+        val role = handshake.parms["role"] ?: "desconocido"
+        synchronized(lock) {
+            clientDevices[ws] = JSONObject().put("deviceId", deviceId).put("role", role).put("connectedAt", System.currentTimeMillis())
+        }
+        broadcast("CLIENTS_CHANGED", JSONObject().put("clients", clientListJson()))
         return ws
     }
 
@@ -346,10 +364,10 @@ class LanHttpServer(port: Int, private val token: String?) : NanoWSD("0.0.0.0", 
             .put("payload", payload)
             .toString()
         synchronized(lock) {
-            val it = clients.iterator()
+            val it = clientDevices.keys.iterator()
             while (it.hasNext()) {
                 val c = it.next()
-                try { c.send(msg) } catch (_: Exception) { it.remove() }
+                try { c.send(msg) } catch (_: Exception) { it.remove(); clientDevices.remove(c) }
             }
         }
     }
@@ -384,12 +402,14 @@ class LanHttpServer(port: Int, private val token: String?) : NanoWSD("0.0.0.0", 
             } catch (_: Exception) { }
         }
         override fun onClose(code: NanoWSD.WebSocketFrame.CloseCode?, reason: String?, initiatedByRemote: Boolean) {
-            synchronized(lock) { clients.remove(this) }
+            synchronized(lock) { clientDevices.remove(this) }
+            broadcast("CLIENTS_CHANGED", JSONObject().put("clients", clientListJson()))
         }
         override fun onMessage(message: NanoWSD.WebSocketFrame) { }
         override fun onPong(pong: NanoWSD.WebSocketFrame) { }
         override fun onException(exception: java.io.IOException) {
-            synchronized(lock) { clients.remove(this) }
+            synchronized(lock) { clientDevices.remove(this) }
+            broadcast("CLIENTS_CHANGED", JSONObject().put("clients", clientListJson()))
         }
     }
 }

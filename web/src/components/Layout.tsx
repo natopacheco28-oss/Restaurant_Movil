@@ -9,10 +9,15 @@ const LAN_STATUS_META: Record<string, { label: string; bg: string; color: string
   DISCONNECTED: { label: "SIN CONEXIÓN", bg: "var(--color-danger-soft)", color: "var(--color-danger)" },
 };
 
-export interface LayoutNotification { id: string; title: string; message?: string; }
+export interface LayoutNotification { id: string; title: string; message?: string; onClick?: () => void; }
+export interface ConnectedClient { deviceId: string; role: string; }
 
-export function Layout({ user, onLogout, children, title, lanStatus, lanTarget, lanSearching, onPair, onResetRole, bottomNav, notifications = [] }: { user: User; onLogout: () => void; children: ReactNode; title: string; lanStatus?: string; lanTarget?: string; lanSearching?: boolean; onPair?: () => void; onResetRole?: () => void; bottomNav?: ReactNode; notifications?: LayoutNotification[] }) {
+export function Layout({ user, onLogout, children, title, lanStatus, lanTarget, lanSearching, onPair, onResetRole, bottomNav, notifications = [], connectedClients = [] }: { user: User; onLogout: () => void; children: ReactNode; title: string; lanStatus?: string; lanTarget?: string; lanSearching?: boolean; onPair?: () => void; onResetRole?: () => void; bottomNav?: ReactNode; notifications?: LayoutNotification[]; connectedClients?: ConnectedClient[] }) {
   const [notifOpen, setNotifOpen] = useState(false);
+  const [connOpen, setConnOpen] = useState(false);
+  const connected = lanStatus === "CONNECTED";
+  const hasClients = connectedClients.length > 0;
+  const statusColor = !connected ? "var(--color-danger)" : (hasClients ? "var(--color-success)" : "#f59e0b");
   const meta = lanStatus ? (LAN_STATUS_META[lanStatus] || { label: lanStatus, bg: "var(--color-primary-soft)", color: "var(--color-primary)" }) : null;
   return (
     <div className={"app-shell" + (bottomNav ? " has-bottom-nav" : "")}>
@@ -47,10 +52,10 @@ export function Layout({ user, onLogout, children, title, lanStatus, lanTarget, 
               ) : (
                 <div className="col" style={{ gap: 8 }}>
                   {notifications.map(n => (
-                    <div key={n.id} style={{ padding: "6px 8px", background: "var(--color-surface-2)", borderRadius: "var(--radius-sm)" }}>
+                    <button key={n.id} onClick={() => { n.onClick?.(); setNotifOpen(false); }} style={{ textAlign: "left", padding: "6px 8px", background: "var(--color-surface-2)", borderRadius: "var(--radius-sm)", border: "none", width: "100%", cursor: "pointer" }}>
                       <strong style={{ fontSize: "0.85rem" }}>{n.title}</strong>
                       {n.message && <div className="muted" style={{ fontSize: "0.78rem" }}>{n.message}</div>}
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
@@ -60,11 +65,31 @@ export function Layout({ user, onLogout, children, title, lanStatus, lanTarget, 
             <button
               className="btn btn-sm"
               title={meta.label}
-              style={{ background: lanStatus === "CONNECTED" ? "var(--color-success)" : "var(--color-danger)", color: "#fff", border: "none", minWidth: 34, padding: "4px 8px" }}
-              onClick={onPair}
+              style={{ background: statusColor, color: "#fff", border: "none", minWidth: 34, padding: "4px 8px" }}
+              onClick={() => setConnOpen(true)}
             >
-              {lanStatus === "CONNECTED" ? "●" : "●"}
+              ●
             </button>
+          )}
+          {connOpen && (
+            <div className="card" style={{ position: "absolute", top: 40, right: 0, width: 300, zIndex: 50, padding: 10 }}>
+              <div className="row" style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                <p className="title" style={{ fontSize: "0.95rem", margin: 0 }}>Equipos conectados</p>
+                <button className="btn btn-sm btn-ghost" onClick={() => setConnOpen(false)}>✕</button>
+              </div>
+              {connectedClients.length === 0 ? (
+                <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>Ningún equipo conectado.</p>
+              ) : (
+                <div className="col" style={{ gap: 8 }}>
+                  {connectedClients.map((c, i) => (
+                    <div key={`${c.deviceId}-${i}`} style={{ padding: "6px 8px", background: "var(--color-surface-2)", borderRadius: "var(--radius-sm)" }}>
+                      <strong style={{ fontSize: "0.85rem" }}>{c.deviceId}</strong>
+                      <div className="muted" style={{ fontSize: "0.78rem" }}>{c.role}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
           {onPair && <button className="btn btn-sm btn-ghost" onClick={onPair}>Emparejar</button>}
           {onResetRole && lanStatus !== "CONNECTED" && (
