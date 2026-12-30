@@ -33,7 +33,7 @@ export class LanClient {
   }
 
   private get baseUrl() { return `http://${this.config.hostIp}:${this.config.port}`; }
-  private get wsUrl() { return `ws://${this.config.hostIp}:${this.config.port}/ws?deviceId=${encodeURIComponent(this.config.deviceId)}&role=${this.config.role}`; }
+  private get wsUrl() { return `ws://${this.config.hostIp}:${this.config.port}/ws?deviceId=${encodeURIComponent(this.config.deviceId)}&role=${this.config.role}&deviceName=${encodeURIComponent(this.config.deviceName || '')}`; }
 
   connect() {
     if (this.manuallyClosed) return;

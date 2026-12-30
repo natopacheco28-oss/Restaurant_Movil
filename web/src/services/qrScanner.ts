@@ -33,6 +33,7 @@ export async function startQRScanner(
       return;
     }
     document.body.classList.add("barcode-scanner-active");
+    document.documentElement.classList.add("barcode-scanner-active");
     scanning = true;
     activeListener = await BarcodeScanner.addListener(
       "barcodesScanned",
@@ -42,14 +43,14 @@ export async function startQRScanner(
         );
         if (!qr?.rawValue) return;
         const value = qr.rawValue;
-        stopQRScanner().catch(() => { /* ignore */ });
+        await stopQRScanner();
         onDetected(value);
       }
     );
     await BarcodeScanner.startScan({ formats: [BarcodeFormat.QrCode] });
   } catch (error) {
     console.error("Error iniciando escáner QR:", error);
-    stopQRScanner().catch(() => { /* ignore */ });
+    await stopQRScanner();
     onError?.("No se pudo iniciar la cámara. Comprueba los permisos y vuelve a intentarlo.");
   }
 }
@@ -69,6 +70,7 @@ export async function stopQRScanner(): Promise<void> {
   } finally {
     scanning = false;
     document.body.classList.remove("barcode-scanner-active");
+    document.documentElement.classList.remove("barcode-scanner-active");
   }
 }
 

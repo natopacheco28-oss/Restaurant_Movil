@@ -34,6 +34,46 @@ export function saveTipConfig(cfg: TipConfig) {
   localStorage.setItem(TIP_KEY, JSON.stringify(clean));
 }
 
+// Business profile (name, address, whatsapp) for the restaurant.
+export interface BusinessConfig {
+  name: string;
+  address: string;
+  whatsapp: string;
+}
+
+const BUSINESS_KEY = "rp_business";
+
+export function defaultBusinessConfig(): BusinessConfig {
+  return { name: "", address: "", whatsapp: "" };
+}
+
+export function loadBusinessConfig(): BusinessConfig {
+  try {
+    const raw = localStorage.getItem(BUSINESS_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && typeof p === "object") {
+        return {
+          name: typeof p.name === "string" ? p.name : "",
+          address: typeof p.address === "string" ? p.address : "",
+          whatsapp: typeof p.whatsapp === "string" ? p.whatsapp : "",
+        };
+      }
+    }
+  } catch { /* ignore */ }
+  return defaultBusinessConfig();
+}
+
+export function saveBusinessConfig(cfg: BusinessConfig) {
+  const clean: BusinessConfig = {
+    name: (cfg.name || "").trim(),
+    address: (cfg.address || "").trim(),
+    whatsapp: (cfg.whatsapp || "").trim(),
+  };
+  localStorage.setItem(BUSINESS_KEY, JSON.stringify(clean));
+  try { window.dispatchEvent(new CustomEvent("rp:business-changed")); } catch { /* ignore */ }
+}
+
 // Logo for printed tickets (data URL).
 const LOGO_KEY = "rp_logo";
 
@@ -44,6 +84,7 @@ export function loadLogo(): string {
 export function saveLogo(dataUrl: string) {
   if (!dataUrl) localStorage.removeItem(LOGO_KEY);
   else localStorage.setItem(LOGO_KEY, dataUrl);
+  try { window.dispatchEvent(new CustomEvent("rp:business-changed")); } catch { /* ignore */ }
 }
 
 /** Resize an image file to a small PNG/JPG data URL so it fits in localStorage. */

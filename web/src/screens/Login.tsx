@@ -2,6 +2,13 @@ import { useState, useEffect } from "react";
 import { login, resetPassword, ensureDefaultUser, getRemembered, setRemembered, clearRemembered } from "../lib/auth";
 import { useToast } from "../components/ui/Toast";
 import type { User } from "../lib/auth";
+import { VStack } from "@astryxdesign/core/VStack";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Button } from "@astryxdesign/core/Button";
+import { Text } from "@astryxdesign/core/Text";
+import { Card } from "@astryxdesign/core/Card";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 
 export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const { show } = useToast();
@@ -28,7 +35,6 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   const handleLogin = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (busy) return;
-    // Mesero/Cocina do not need credentials; they link via QR to CAJA.
     if (role !== "principal") {
       try {
         const sessionUser = { username: role === "mesero" ? "Mesero" : "Cocina", passwordHash: "", role, active: true } as User;
@@ -77,90 +83,56 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   };
 
   return (
-    <div className="auth-shell">
-      <div className="auth-bg-orb o1" />
-      <div className="auth-bg-orb o2" />
-      <div className="auth-bg-orb o3" />
-      <div className="auth-card">
-        <div className="auth-logo-wrap">
-          <div className="auth-logo">RM</div>
-        </div>
-        <h1 className="auth-title">Restaurant Movil</h1>
-        <p className="auth-sub">Móvil · Acceso al sistema</p>
+    <VStack gap={4} padding={4} hAlign="center" vAlign="center" style={{ minHeight: "100vh" }}>
+      <Card padding={4} style={{ width: "100%", maxWidth: 420 }}>
+        <VStack gap={3}>
+          <VStack gap={0} hAlign="center">
+            <Text type="display-2" weight="bold">RM</Text>
+            <Text type="body" weight="semibold">Restaurant Movil</Text>
+            <Text type="supporting" color="secondary">Móvil · Acceso al sistema</Text>
+          </VStack>
 
-        {mode === "login" && (
-          <form onSubmit={handleLogin} className="col" style={{ gap: 16 }}>
-            {role === "principal" && (
-              <>
-                <div>
-                  <label className="label">Usuario</label>
-                  <input className="input" value={username} onChange={e => setUsername(e.target.value)} autoFocus placeholder="Usuario" autoComplete="username" />
-                </div>
-                <div>
-                  <label className="label">Contraseña</label>
-                  <div className="row">
-                    <input className="input" type={showPass ? "text" : "password"} value={password} onChange={e => setPassword(e.target.value)} placeholder="Contraseña" autoComplete="current-password" />
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowPass(s => !s)}>{showPass ? "Ocultar" : "Mostrar"}</button>
-                  </div>
-                </div>
-                <label className="row" style={{ gap: 8, cursor: "pointer", userSelect: "none" }}>
-                  <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
-                  <span className="muted">Recordar usuario y contraseña</span>
-                </label>
-              </>
-            )}
-            {role !== "principal" && (
-              <p className="muted">No necesita usuario ni contraseña. Al continuar, vincule este dispositivo a CAJA escaneando su código QR.</p>
-            )}
-            <div>
-              <label className="label">Rol de acceso</label>
-              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-                {(["principal", "mesero", "cocina"] as const).map(r => (
-                  <button key={r} type="button" className={"nav-pill" + (role === r ? " active" : "")} onClick={() => setRole(r)} style={{ textTransform: "capitalize" }}>
-                    {r}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <button className="btn btn-primary btn-lg" type="submit" disabled={busy}>{role === "principal" ? (busy ? "Entrando..." : "Entrar") : "Continuar"}</button>
-            <button type="button" className="btn btn-ghost" onClick={() => { setMaster(""); setNewPass(""); setMode("recover"); }}>¿Olvidaste la contraseña? (clave maestra)</button>
-          </form>
-        )}
+          {mode === "login" && (
+            <VStack gap={3} as="form" onSubmit={handleLogin as any}>
+              {role === "principal" && (
+                <VStack gap={2}>
+                  <TextInput label="Usuario" value={username} onChange={v => setUsername(v)} placeholder="Usuario" />
+                  <TextInput label="Contraseña" type={showPass ? "text" : "password"} value={password} onChange={v => setPassword(v)} placeholder="Contraseña" />
+                  <Button label={showPass ? "Ocultar" : "Mostrar"} variant="ghost" size="sm" onClick={() => setShowPass(s => !s)} />
+                  <CheckboxInput label="Recordar usuario y contraseña" value={remember} onChange={c => setRemember(c)} />
+                </VStack>
+              )}
+              {role !== "principal" && (
+                <Text type="supporting" color="secondary">No necesita usuario ni contraseña. Al continuar, vincule este dispositivo a CAJA escaneando su código QR.</Text>
+              )}
+              <VStack gap={1}>
+                <Text type="label" weight="medium">Rol de acceso</Text>
+                <HStack gap={1} wrap="wrap">
+                  {(["principal", "mesero", "cocina"] as const).map(r => (
+                    <Button key={r} label={r} variant={role === r ? "primary" : "secondary"} size="sm" onClick={() => setRole(r)} />
+                  ))}
+                </HStack>
+              </VStack>
+              <Button label={role === "principal" ? (busy ? "Entrando..." : "Entrar") : "Continuar"} variant="primary" size="lg" type="submit" isDisabled={busy} />
+              <Button label="¿Olvidaste la contraseña? (clave maestra)" variant="ghost" size="sm" onClick={() => { setMaster(""); setNewPass(""); setMode("recover"); }} />
+            </VStack>
+          )}
 
-        {mode === "recover" && (
-          <form onSubmit={handleRecover} className="col" style={{ gap: 16 }}>
-            <div>
-              <label className="label">Usuario a recuperar</label>
-              <input className="input" value={recoverUser} onChange={e => setRecoverUser(e.target.value)} />
-            </div>
-            <div>
-              <label className="label">Nueva contraseña</label>
-              <input className="input" type="password" value={newPass} onChange={e => setNewPass(e.target.value)} />
-            </div>
-            <div>
-              <label className="label">Clave maestra</label>
-              <input
-                className="input"
-                type="password"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                value={master}
-                onChange={e => setMaster(e.target.value.replace(/[^0-9]/g, ""))}
-                placeholder="Clave maestra"
-                autoComplete="off"
-              />
-            </div>
-            <div className="row">
-              <button className="btn btn-primary" type="submit">Restablecer</button>
-              <button type="button" className="btn" onClick={() => { setMaster(""); setNewPass(""); setMode("login"); }}>Volver</button>
-            </div>
-          </form>
-        )}
+          {mode === "recover" && (
+            <VStack gap={3} as="form" onSubmit={handleRecover as any}>
+              <TextInput label="Usuario a recuperar" value={recoverUser} onChange={v => setRecoverUser(v)} />
+              <TextInput label="Nueva contraseña" type="password" value={newPass} onChange={v => setNewPass(v)} />
+              <TextInput label="Clave maestra" type="password" value={master} onChange={v => setMaster(v.replace(/[^0-9]/g, ""))} placeholder="Clave maestra" />
+              <HStack gap={2}>
+                <Button label="Restablecer" variant="primary" type="submit" />
+                <Button label="Volver" variant="secondary" onClick={() => { setMaster(""); setNewPass(""); setMode("login"); }} />
+              </HStack>
+            </VStack>
+          )}
 
-        <div className="auth-footer">
-          <span className="muted" style={{ fontSize: "0.8rem" }}>Sistema de gestión para restaurantes</span>
-        </div>
-      </div>
-    </div>
+          <Text type="supporting" color="secondary" justify="center">Sistema de gestión para restaurantes</Text>
+        </VStack>
+      </Card>
+    </VStack>
   );
 }

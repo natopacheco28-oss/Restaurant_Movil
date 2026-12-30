@@ -7,8 +7,14 @@ import type { CartItem } from "../types/cart";
 import { PastaDialog } from "../components/PastaDialog";
 import { PASTA_PRODUCT_NAME } from "../lib/pastaService";
 import type { PastaResult } from "../lib/pastaService";
-import { statusLabel, statusStyle } from "../lib/orderStatus";
+import { statusLabel } from "../lib/orderStatus";
 import { orderSubtotal, serviceLabel } from "../lib/checkout";
+import { VStack } from "@astryxdesign/core/VStack";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Button } from "@astryxdesign/core/Button";
+import { Text } from "@astryxdesign/core/Text";
+import { Card } from "@astryxdesign/core/Card";
+import { Badge } from "@astryxdesign/core/Badge";
 
 export function Mesero({ user, onLogout, onPair, onResetRole }: { user: User; onLogout: () => void; onPair?: () => void; onResetRole?: () => void }) {
   const { createOrder, updateStatus, status, searching, products, pastaConfig, orders, tables, closeTableAccount, config } = useLan();
@@ -28,7 +34,6 @@ export function Mesero({ user, onLogout, onPair, onResetRole }: { user: User; on
   const total = cart.reduce((s, p) => s + p.price * p.qty, 0);
   const sortedOrders = [...orders].sort((a, b) => b.createdAt - a.createdAt);
 
-  // Open accounts per table (orders grouped by tableId).
   const tableAccounts = tables
     .map(t => {
       const list = orders.filter(o => o.tableId === t.id);
@@ -44,8 +49,10 @@ export function Mesero({ user, onLogout, onPair, onResetRole }: { user: User; on
 
   return (
     <Layout user={user} onLogout={onLogout} title="Mesero" lanStatus={status} lanTarget={config.hostIp ? `${config.hostIp}:${config.port}` : undefined} lanSearching={searching} onPair={onPair} onResetRole={onResetRole}>
-      <h2 className="title">Toma de comanda</h2>
-      <p className="subtitle">Selecciona la mesa y envía productos a cocina. Los pedidos quedan en una cuenta abierta por mesa.</p>
+      <VStack gap={2}>
+        <Text type="body" weight="semibold">Toma de comanda</Text>
+        <Text type="supporting" color="secondary">Selecciona la mesa y envía productos a cocina. Los pedidos quedan en una cuenta abierta por mesa.</Text>
+      </VStack>
       <div className="pos-layout">
         <div className="grid grid-3">
           {products.map(p => (
@@ -56,135 +63,129 @@ export function Mesero({ user, onLogout, onPair, onResetRole }: { user: User; on
             </div>
           ))}
         </div>
-        <div className="card" style={{ position: "sticky", top: 80, alignSelf: "start" }}>
-          <h3 className="title" style={{ fontSize: "1.1rem" }}>Comanda</h3>
-          <p className="subtitle">{cart.length} productos</p>
-          <div style={{ marginBottom: 12 }}>
-            <label className="label">Mesa</label>
-            <select className="select" value={selectedTableId} onChange={e => setSelectedTableId(e.target.value)}>
-              <option value="">{tables.length ? "Selecciona la mesa" : "Sin mesas configuradas"}</option>
-              {tables.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-            {tables.length === 0 && (
-              <p className="muted" style={{ fontSize: "0.78rem", marginTop: 4 }}>Pide al encargado que agregue mesas en Principal → Ajustes.</p>
-            )}
-          </div>
-          {cart.length === 0 ? (
-            <div className="empty"><div className="empty-icon">📝</div>Sin productos</div>
-          ) : (
-            <div className="col" style={{ gap: 8, maxHeight: 320, overflow: "auto" }}>
-              {cart.map((c, i) => (
-                <div key={i} style={{ padding: "8px 10px", background: "var(--color-surface-2)", borderRadius: "var(--radius-sm)" }}>
-                  <div className="row" style={{ justifyContent: "space-between" }}>
-                    <span>{c.name}</span>
-                    <span className="row" style={{ gap: 8 }}>
-                      <span style={{ fontWeight: 600 }}>${(c.price * c.qty).toFixed(2)}</span>
-                      <button className="btn btn-ghost btn-sm" onClick={() => remove(i)}>✕</button>
-                    </span>
+        <Card padding={3} style={{ position: "sticky", top: 80, alignSelf: "start" }}>
+          <VStack gap={2}>
+            <Text type="body" weight="semibold">Comanda</Text>
+            <Text type="supporting" color="secondary">{cart.length} productos</Text>
+            <VStack gap={1}>
+              <Text type="label" weight="medium">Mesa</Text>
+              <select className="select" value={selectedTableId} onChange={e => setSelectedTableId(e.target.value)}>
+                <option value="">{tables.length ? "Selecciona la mesa" : "Sin mesas configuradas"}</option>
+                {tables.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+              {tables.length === 0 && (
+                <Text type="supporting" color="secondary" size="sm">Pide al encargado que agregue mesas en Principal → Ajustes.</Text>
+              )}
+            </VStack>
+            {cart.length === 0 ? (
+              <div className="empty"><div className="empty-icon">📝</div>Sin productos</div>
+            ) : (
+              <VStack gap={2} style={{ maxHeight: 320, overflow: "auto" }}>
+                {cart.map((c, i) => (
+                  <div key={i} style={{ padding: "8px 10px", background: "var(--color-surface-2)", borderRadius: "var(--radius-sm)" }}>
+                    <HStack hAlign="between" vAlign="center">
+                      <Text type="body" size="sm">{c.name}</Text>
+                      <HStack gap={2} vAlign="center">
+                        <Text type="body" size="sm" weight="semibold">${(c.price * c.qty).toFixed(2)}</Text>
+                        <Button label="✕" icon={<span>✕</span>} variant="ghost" size="sm" isIconOnly onClick={() => remove(i)} />
+                      </HStack>
+                    </HStack>
+                    {c.modifiers && c.modifiers.length > 0 && (
+                      <Text type="supporting" color="secondary" size="sm">{c.modifiers.map(m => `${m.group}: ${m.option}`).join(" · ")}</Text>
+                    )}
+                    {c.note && <Text type="supporting" color="secondary" size="sm">Nota: {c.note}</Text>}
                   </div>
-                  {c.modifiers && c.modifiers.length > 0 && (
-                    <div className="muted" style={{ fontSize: "0.78rem", marginTop: 2 }}>
-                      {c.modifiers.map(m => `${m.group}: ${m.option}`).join(" · ")}
-                    </div>
-                  )}
-                  {c.note && <div className="muted" style={{ fontSize: "0.78rem", marginTop: 2 }}>Nota: {c.note}</div>}
-                </div>
-              ))}
+                ))}
+              </VStack>
+            )}
+            <div style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid var(--color-border)" }}>
+              <HStack hAlign="between" vAlign="center" style={{ marginBottom: 12 }}>
+                <Text type="body" weight="semibold">Total</Text>
+                <Text type="body" weight="bold" style={{ fontSize: "1.3rem", color: "var(--color-primary)" }}>${total.toFixed(2)}</Text>
+              </HStack>
+              <HStack gap={2}>
+                <Button label="Enviar a cocina" variant="primary" style={{ flex: 1 }} isDisabled={cart.length === 0} onClick={() => {
+                  if (!selectedTable) {
+                    alert(tables.length ? "Selecciona la mesa antes de enviar la comanda" : "No hay mesas configuradas. Pide al encargado que agregue mesas en Principal → Ajustes.");
+                    return;
+                  }
+                  if (orders.some(o => o.tableId === selectedTable.id && o.accountClosed)) {
+                    alert(`La cuenta de ${selectedTable.name} ya se envió a caja. Caja debe cobrarla antes de agregar más pedidos.`);
+                    return;
+                  }
+                  const o: LanOrder = {
+                    orderId: crypto.randomUUID(),
+                    tableId: selectedTable.id,
+                    tableName: selectedTable.name,
+                    serviceType: "MESA",
+                    createdByDeviceId: "mesero",
+                    createdByName: config.deviceName || user.username,
+                    items: cart.map((c, i) => ({ itemId: String(i), productId: c.name, name: c.name, qty: c.qty, unitPrice: c.price, station: "cocina", notes: c.note, modifiers: c.modifiers ? c.modifiers.reduce((acc, m) => { (acc[m.group] = acc[m.group] || []).push(m.option); return acc; }, {} as Record<string, string[]>) : undefined })),
+                    status: "PENDIENTE",
+                    createdAt: Date.now(),
+                    updatedAt: Date.now(),
+                  };
+                  createOrder(o);
+                  alert(status === "CONNECTED" ? `Comanda enviada a cocina · ${selectedTable.name}` : `Sin conexión con CAJA. La comanda para ${selectedTable.name} se enviará al reconectar.`);
+                  setCart([]);
+                }} />
+                <Button label="Limpiar" variant="secondary" onClick={() => setCart([])} />
+              </HStack>
             </div>
-          )}
-          <div style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid var(--color-border)" }}>
-            <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
-              <span style={{ fontWeight: 600 }}>Total</span>
-              <span style={{ fontWeight: 700, fontSize: "1.3rem", color: "var(--color-primary)" }}>${total.toFixed(2)}</span>
-            </div>
-            <div className="row">
-              <button className="btn btn-primary" style={{ flex: 1 }} disabled={cart.length === 0} onClick={() => {
-                if (!selectedTable) {
-                  alert(tables.length ? "Selecciona la mesa antes de enviar la comanda" : "No hay mesas configuradas. Pide al encargado que agregue mesas en Principal → Ajustes.");
-                  return;
-                }
-                if (orders.some(o => o.tableId === selectedTable.id && o.accountClosed)) {
-                  alert(`La cuenta de ${selectedTable.name} ya se envió a caja. Caja debe cobrarla antes de agregar más pedidos.`);
-                  return;
-                }
-                const o: LanOrder = {
-                  orderId: crypto.randomUUID(),
-                  tableId: selectedTable.id,
-                  tableName: selectedTable.name,
-                  serviceType: "MESA",
-                  createdByDeviceId: "mesero",
-                  createdByName: user.username,
-                  items: cart.map((c, i) => ({ itemId: String(i), productId: c.name, name: c.name, qty: c.qty, unitPrice: c.price, station: "cocina", notes: c.note, modifiers: c.modifiers ? c.modifiers.reduce((acc, m) => { (acc[m.group] = acc[m.group] || []).push(m.option); return acc; }, {} as Record<string, string[]>) : undefined })),
-                  status: "PENDIENTE",
-                  createdAt: Date.now(),
-                  updatedAt: Date.now(),
-                };
-                createOrder(o);
-                alert(status === "CONNECTED" ? `Comanda enviada a cocina · ${selectedTable.name}` : `Sin conexión con CAJA. La comanda para ${selectedTable.name} se enviará al reconectar.`);
-                setCart([]);
-              }}>Enviar a cocina</button>
-              <button className="btn" onClick={() => setCart([])}>Limpiar</button>
-            </div>
-          </div>
-        </div>
+          </VStack>
+        </Card>
       </div>
 
-      <h2 className="title" style={{ marginTop: 24 }}>Cuentas por mesa</h2>
-      <p className="subtitle">Sigue agregando pedidos a la mesa mientras la cuenta esté abierta. Cuando el cliente pida su cuenta, ciérrala y envíala a caja para el cobro y el ticket impreso.</p>
+      <VStack gap={2} style={{ marginTop: 24 }}>
+        <Text type="body" weight="semibold">Cuentas por mesa</Text>
+        <Text type="supporting" color="secondary">Sigue agregando pedidos a la mesa mientras la cuenta esté abierta. Cuando el cliente pida su cuenta, ciérrala y envíala a caja para el cobro y el ticket impreso.</Text>
+      </VStack>
       <div className="grid grid-2" style={{ marginBottom: 24 }}>
         {tableAccounts.map(({ table, orders: list, closed }) => (
-          <div key={table.id} className="card-flat">
-            <div className="row" style={{ justifyContent: "space-between", marginBottom: 6 }}>
-              <strong>{table.name}</strong>
-              <span className="badge" style={closed ? { background: "var(--color-success-soft)", color: "var(--color-success)" } : undefined}>
-                {closed ? "Enviada a caja" : "Cuenta abierta"}
-              </span>
-            </div>
-            <div className="muted" style={{ fontSize: "0.82rem", marginBottom: 6 }}>
-              {list.flatMap(o => o.items).map(i => `${i.name} x${i.qty}`).join(", ")}
-            </div>
-            <div className="row" style={{ justifyContent: "space-between", marginBottom: 10 }}>
-              <span className="muted">Total de la mesa</span>
-              <strong>${orderSubtotal(list).toFixed(2)}</strong>
-            </div>
+          <Card key={table.id} padding={3}>
+            <HStack hAlign="between" vAlign="center" style={{ marginBottom: 6 }}>
+              <Text type="body" weight="semibold">{table.name}</Text>
+              <Badge label={closed ? "Enviada a caja" : "Cuenta abierta"} variant={closed ? "success" : "neutral"} />
+            </HStack>
+            <Text type="supporting" color="secondary" size="sm" style={{ marginBottom: 6 }}>{list.flatMap(o => o.items).map(i => `${i.name} x${i.qty}`).join(", ")}</Text>
+            <HStack hAlign="between" vAlign="center" style={{ marginBottom: 10 }}>
+              <Text type="supporting" color="secondary">Total de la mesa</Text>
+              <Text type="body" weight="bold">${orderSubtotal(list).toFixed(2)}</Text>
+            </HStack>
             {!closed && (
-              <button className="btn btn-primary btn-sm" onClick={() => handleCloseAccount(table.id, table.name)}>
-                Cerrar cuenta y enviar a caja
-              </button>
+              <Button label="Cerrar cuenta y enviar a caja" variant="primary" size="sm" onClick={() => handleCloseAccount(table.id, table.name)} />
             )}
-            {closed && <p className="muted" style={{ margin: 0, fontSize: "0.8rem" }}>Cuenta enviada a caja. Caja cobrará e imprimirá el ticket.</p>}
-          </div>
+            {closed && <Text type="supporting" color="secondary" size="sm">Cuenta enviada a caja. Caja cobrará e imprimirá el ticket.</Text>}
+          </Card>
         ))}
         {tableAccounts.length === 0 && <div className="empty" style={{ gridColumn: "1 / -1" }}><div className="empty-icon">🍽️</div>No hay cuentas abiertas</div>}
       </div>
 
-      <h2 className="title" style={{ marginTop: 24 }}>Estado de pedidos</h2>
-      <p className="subtitle">Se actualiza según lo que marca cocina.</p>
-      <div className="col" style={{ gap: 10 }}>
+      <VStack gap={2} style={{ marginTop: 24 }}>
+        <Text type="body" weight="semibold">Estado de pedidos</Text>
+        <Text type="supporting" color="secondary">Se actualiza según lo que marca cocina.</Text>
+      </VStack>
+      <VStack gap={2}>
         {sortedOrders.map(o => (
-          <div key={o.orderId} className="card-flat">
-            <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
-              <div>
-                <strong>#{o.orderId.slice(0, 6)}</strong> · {serviceLabel(o.serviceType || "MESA")} · {o.tableName}
-                {o.accountClosed && <span className="badge" style={{ marginLeft: 8, background: "var(--color-success-soft)", color: "var(--color-success)" }}>En caja</span>}
-                <div className="muted" style={{ fontSize: "0.82rem" }}>
-                  {o.items.map(i => `${i.name} x${i.qty}`).join(", ")}
-                </div>
-                {o.createdByName && (
-                  <div className="muted" style={{ fontSize: "0.75rem" }}>Enviado por: {o.createdByName}</div>
-                )}
-              </div>
-              <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                <span className="badge" style={statusStyle(o.status)}>{statusLabel(o.status)}</span>
+          <Card key={o.orderId} padding={3}>
+            <HStack hAlign="between" vAlign="start" style={{ flexWrap: "wrap" }}>
+              <VStack gap={0}>
+                <Text type="body" weight="semibold">{o.createdByName || "Sin nombre"} · {serviceLabel(o.serviceType || "MESA")} · {o.tableName}</Text>
+                {o.accountClosed && <Badge label="En caja" variant="success" />}
+                <Text type="supporting" color="secondary" size="sm">{o.items.map(i => `${i.name} x${i.qty}`).join(", ")}</Text>
+                {o.createdByName && <Text type="supporting" color="secondary" size="sm">Enviado por: {o.createdByName}</Text>}
+              </VStack>
+              <HStack gap={2} vAlign="center" style={{ flexWrap: "wrap", justifyContent: "flex-end" }}>
+                <Badge label={statusLabel(o.status)} variant="neutral" />
                 {o.status === "LISTO" && (
-                  <button className="btn btn-primary btn-sm" onClick={() => updateStatus(o.orderId, "ENTREGADO")}>Entregado</button>
+                  <Button label="Entregado" variant="primary" size="sm" onClick={() => updateStatus(o.orderId, "ENTREGADO")} />
                 )}
-              </div>
-            </div>
-          </div>
+              </HStack>
+            </HStack>
+          </Card>
         ))}
         {sortedOrders.length === 0 && <div className="empty"><div className="empty-icon">🍽️</div>Sin pedidos aún</div>}
-      </div>
+      </VStack>
       <PastaDialog open={pastaOpen} onClose={() => setPastaOpen(false)} onConfirm={addPasta} cfg={pastaConfig} />
     </Layout>
   );

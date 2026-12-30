@@ -176,7 +176,8 @@ wss.on('connection', (ws, req) => {
   const url = new URL(req.url || '/ws', 'http://127.0.0.1');
   const deviceId = url.searchParams.get('deviceId') || 'desconocido';
   const role = url.searchParams.get('role') || 'desconocido';
-  clients.set(ws, { deviceId, role, connectedAt: Date.now() });
+  const deviceName = url.searchParams.get('deviceName') || '';
+  clients.set(ws, { deviceId, role, deviceName, connectedAt: Date.now() });
   try {
     ws.send(JSON.stringify({ eventId: crypto.randomUUID(), type: 'SNAPSHOT', payload: snapshot() }));
   } catch { /* ignore */ }

@@ -1,2 +1,6 @@
 /* reset handled by tokens.css */
 body { margin: 0; }
+/* The app only supports a light theme; force light color-scheme so the WebView
+   does not switch text to light colors on a dark OS theme. */
+html { color-scheme: light; }
+html, body, #root { background: #ffffff; }

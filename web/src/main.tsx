@@ -7,7 +7,7 @@ import { themes, defaultThemeSlug } from './astryx-themes'
 import App from './App.tsx'
 
 createRoot(document.getElementById('root')!).render(
-  <Theme theme={themes[defaultThemeSlug]}>
+  <Theme theme={themes[defaultThemeSlug]} mode="light">
     <App />
   </Theme>,
 )

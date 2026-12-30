@@ -32,13 +32,17 @@ class LanServerService : Service() {
 
     companion object {
         const val CHANNEL_ID = "lan_server"
+        const val ALERT_CHANNEL_ID = "alerts"
         const val NOTIF_ID = 42
         const val EXTRA_PORT = "port"
         const val EXTRA_TOKEN = "token"
         const val NSD_SERVICE_TYPE = "_restaurantmovil._tcp."
         const val NSD_SERVICE_NAME = "RestaurantMovil-CAJA"
+        val clientDevices = ConcurrentHashMap<String, JSONObject>()
+        val clientSockets = ConcurrentHashMap<NanoWSD.WebSocket, String>()
         private val SKIP_IFACE_PREFIXES = listOf("lo", "rmnet", "ccmni", "tun", "ppp", "p2p", "dummy", "sit", "ip6tnl", "usb", "bt", "wg", "v4-")
         private val PREFERRED_IFACE_PREFIXES = listOf("wlan", "eth", "swlan", "ap", "wifi")
+        @Volatile var appContext: Context? = null
         @Volatile var running = false
         @Volatile var currentIp = ""
         @Volatile var currentPort = 0
@@ -73,10 +77,27 @@ class LanServerService : Service() {
             } catch (_: Exception) { }
             return fallback
         }
+        fun showAlert(title: String, message: String) {
+            val ctx = appContext ?: return
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val ch = NotificationChannel(ALERT_CHANNEL_ID, "Alertas", NotificationManager.IMPORTANCE_DEFAULT)
+                nm.createNotificationChannel(ch)
+            }
+            val notif = NotificationCompat.Builder(ctx, ALERT_CHANNEL_ID)
+                .setContentTitle(title)
+                .setContentText(message)
+                .setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setAutoCancel(true)
+                .build()
+            nm.notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), notif)
+        }
+
     }
 
     override fun onCreate() {
         super.onCreate()
+        appContext = applicationContext
         createChannel()
     }
 
@@ -180,7 +201,6 @@ class LanHttpServer(port: Int, private val token: String?) : NanoWSD("0.0.0.0", 
 
     private val orders = ConcurrentHashMap<String, JSONObject>()
     private val sales = ConcurrentHashMap<String, JSONObject>()
-    private val clientDevices = mutableMapOf<NanoWSD.WebSocket, JSONObject>()
     private val lock = Any()
     private var catalog: JSONObject = JSONObject()
 
@@ -199,7 +219,7 @@ class LanHttpServer(port: Int, private val token: String?) : NanoWSD("0.0.0.0", 
     fun clientListJson(): JSONArray {
         val arr = JSONArray()
         synchronized(lock) {
-            clientDevices.values.forEach { info ->
+            LanServerService.clientDevices.values.forEach { info ->
                 if (info.optString("role") != "CAJA") arr.put(info)
             }
         }
@@ -305,10 +325,13 @@ class LanHttpServer(port: Int, private val token: String?) : NanoWSD("0.0.0.0", 
                     newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json", "{\"ok\":false}")
                 } else {
                     val orderIds = parsed.optJSONArray("orderIds") ?: sale.optJSONArray("orderIds") ?: JSONArray()
+                    val chargedAt = sale.optLong("createdAt", System.currentTimeMillis())
                     synchronized(lock) {
                         for (i in 0 until orderIds.length()) {
                             val id = orderIds.optString(i)
-                            if (id.isNotBlank()) orders.remove(id)
+                            if (id.isNotBlank()) {
+                                orders[id]?.put("charged", true)?.put("chargedAt", chargedAt)
+                            }
                         }
                         sales[sale.optString("saleId")] = sale
                     }
@@ -320,6 +343,14 @@ class LanHttpServer(port: Int, private val token: String?) : NanoWSD("0.0.0.0", 
             }
             uri == "/clients" && method == Method.GET -> {
                 newFixedLengthResponse(Response.Status.OK, "application/json", JSONObject().put("clients", clientListJson()).toString())
+            }
+            uri == "/notify" && method == Method.POST -> {
+                val body = readBody(session)
+                val parsed = try { JSONObject(body) } catch (_: Exception) { null }
+                val title = parsed?.optString("title") ?: ""
+                val message = parsed?.optString("message") ?: ""
+                if (title.isNotBlank()) LanServerService.showAlert(title, message)
+                newFixedLengthResponse(Response.Status.OK, "application/json", "{\"ok\":true}")
             }
             uri.startsWith("/tables/") && uri.endsWith("/checkout") && method == Method.POST -> {
                 val tableId = uri.removePrefix("/tables/").removeSuffix("/checkout").trim('/')
@@ -347,13 +378,14 @@ class LanHttpServer(port: Int, private val token: String?) : NanoWSD("0.0.0.0", 
     }
 
     override fun openWebSocket(handshake: IHTTPSession): NanoWSD.WebSocket {
-        val ws = LanWebSocket(handshake, this)
         val deviceId = handshake.parms["deviceId"] ?: "desconocido"
         val role = handshake.parms["role"] ?: "desconocido"
+        val deviceName = handshake.parms["deviceName"] ?: ""
+        val ws = LanWebSocket(handshake, this, deviceId, role, deviceName)
         synchronized(lock) {
-            clientDevices[ws] = JSONObject().put("deviceId", deviceId).put("role", role).put("connectedAt", System.currentTimeMillis())
+            LanServerService.clientDevices[deviceId] = JSONObject().put("deviceId", deviceId).put("role", role).put("deviceName", deviceName).put("connectedAt", System.currentTimeMillis())
+            LanServerService.clientSockets[ws] = deviceId
         }
-        broadcast("CLIENTS_CHANGED", JSONObject().put("clients", clientListJson()))
         return ws
     }
 
@@ -364,10 +396,10 @@ class LanHttpServer(port: Int, private val token: String?) : NanoWSD("0.0.0.0", 
             .put("payload", payload)
             .toString()
         synchronized(lock) {
-            val it = clientDevices.keys.iterator()
+            val it = LanServerService.clientSockets.keys.iterator()
             while (it.hasNext()) {
                 val c = it.next()
-                try { c.send(msg) } catch (_: Exception) { it.remove(); clientDevices.remove(c) }
+                try { c.send(msg) } catch (_: Exception) { val d = LanServerService.clientSockets.remove(c); it.remove(); if (d != null) LanServerService.clientDevices.remove(d) }
             }
         }
     }
@@ -390,7 +422,7 @@ class LanHttpServer(port: Int, private val token: String?) : NanoWSD("0.0.0.0", 
         }
     }
 
-    inner class LanWebSocket(handshake: IHTTPSession, server: LanHttpServer) : NanoWSD.WebSocket(handshake) {
+    inner class LanWebSocket(handshake: IHTTPSession, server: LanHttpServer, val deviceId: String, val role: String, val deviceName: String = "") : NanoWSD.WebSocket(handshake) {
         override fun onOpen() {
             try {
                 val msg = JSONObject()
@@ -400,15 +432,16 @@ class LanHttpServer(port: Int, private val token: String?) : NanoWSD("0.0.0.0", 
                     .toString()
                 send(msg)
             } catch (_: Exception) { }
+            this@LanHttpServer.broadcast("CLIENTS_CHANGED", JSONObject().put("clients", this@LanHttpServer.clientListJson()))
         }
         override fun onClose(code: NanoWSD.WebSocketFrame.CloseCode?, reason: String?, initiatedByRemote: Boolean) {
-            synchronized(lock) { clientDevices.remove(this) }
+            synchronized(lock) { LanServerService.clientDevices.remove(this.deviceId); LanServerService.clientSockets.remove(this) }
             broadcast("CLIENTS_CHANGED", JSONObject().put("clients", clientListJson()))
         }
         override fun onMessage(message: NanoWSD.WebSocketFrame) { }
         override fun onPong(pong: NanoWSD.WebSocketFrame) { }
         override fun onException(exception: java.io.IOException) {
-            synchronized(lock) { clientDevices.remove(this) }
+            synchronized(lock) { LanServerService.clientDevices.remove(this.deviceId); LanServerService.clientSockets.remove(this) }
             broadcast("CLIENTS_CHANGED", JSONObject().put("clients", clientListJson()))
         }
     }

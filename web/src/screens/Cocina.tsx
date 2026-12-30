@@ -2,8 +2,14 @@ import { Layout } from "../components/Layout";
 import type { User } from "../lib/auth";
 import { useLan } from "../context/LanContext";
 import type { KdsStatus } from "../types/lanSync";
-import { statusLabel, statusStyle } from "../lib/orderStatus";
+import { statusLabel } from "../lib/orderStatus";
 import { serviceLabel } from "../lib/checkout";
+import { VStack } from "@astryxdesign/core/VStack";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Button } from "@astryxdesign/core/Button";
+import { Text } from "@astryxdesign/core/Text";
+import { Card } from "@astryxdesign/core/Card";
+import { Badge } from "@astryxdesign/core/Badge";
 
 const COLS: { key: KdsStatus; label: string; next?: KdsStatus; action?: string }[] = [
   { key: "PENDIENTE", label: "Nuevos", next: "RECIBIDO", action: "Marcar recibido" },
@@ -17,64 +23,56 @@ export function Cocina({ user, onLogout, onPair, onResetRole }: { user: User; on
 
   return (
     <Layout user={user} onLogout={onLogout} title="Cocina" lanStatus={status} lanTarget={config.hostIp ? `${config.hostIp}:${config.port}` : undefined} lanSearching={searching} onPair={onPair} onResetRole={onResetRole}>
-      <h2 className="title">Comandas</h2>
-      <p className="subtitle">Gestiona el estado de cada pedido.</p>
-      <div className="grid grid-4">
+      <VStack gap={2}>
+        <Text type="body" weight="semibold">Comandas</Text>
+        <Text type="supporting" color="secondary">Gestiona el estado de cada pedido.</Text>
+      </VStack>
+      <HStack gap={3} wrap="wrap" style={{ alignItems: "stretch" }}>
         {COLS.map(col => (
-          <div key={col.key} className="card" style={{ background: "var(--color-surface-2)" }}>
-            <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
-              <h3 className="title" style={{ fontSize: "1.05rem", margin: 0 }}>{col.label}</h3>
-              <span className="badge" style={statusStyle(col.key)}>
-                {orders.filter(o => o.status === col.key).length}
-              </span>
-            </div>
-            <div className="col" style={{ gap: 10 }}>
+          <Card key={col.key} padding={3} style={{ flex: 1, minWidth: 240, background: "var(--color-surface-2)" }}>
+            <HStack gap={2} hAlign="between" vAlign="center" style={{ marginBottom: 12 }}>
+              <Text type="body" weight="semibold" size="sm">{col.label}</Text>
+              <Badge label={orders.filter(o => o.status === col.key).length} variant="neutral" />
+            </HStack>
+            <VStack gap={2}>
               {orders.filter(o => o.status === col.key).map(o => (
-                <div key={o.orderId} className="card" style={{ padding: 14 }}>
-                  <div className="row" style={{ justifyContent: "space-between", marginBottom: 6 }}>
-                    <strong>#{o.orderId.slice(0, 6)}</strong>
-                    <span className="badge badge-accent">{serviceLabel(o.serviceType || (o.tableId ? "MESA" : "MOSTRADOR"))}</span>
-                  </div>
-                  <div className="muted" style={{ fontSize: "0.85rem", marginBottom: 4, fontWeight: 600 }}>
-                    {o.serviceType === "MESA" || o.tableId ? o.tableName : (o.customerName || o.tableName)}
-                  </div>
+                <Card key={o.orderId} padding={2}>
+                  <HStack gap={2} hAlign="between" vAlign="center" style={{ marginBottom: 6 }}>
+                    <Text type="body" weight="semibold" size="sm">{o.createdByName || "Sin nombre"}</Text>
+                    <Badge label={serviceLabel(o.serviceType || (o.tableId ? "MESA" : "MOSTRADOR"))} variant="info" />
+                  </HStack>
+                  <Text type="supporting" weight="semibold" size="sm">{o.serviceType === "MESA" || o.tableId ? o.tableName : (o.customerName || o.tableName)}</Text>
                   {o.customerName && o.serviceType !== "MESA" && (
-                    <div className="muted" style={{ fontSize: "0.78rem" }}>
-                      {o.customerName}{o.customerPhone ? ` · ${o.customerPhone}` : ""}
-                    </div>
+                    <Text type="supporting" color="secondary" size="sm">{o.customerName}{o.customerPhone ? ` · ${o.customerPhone}` : ""}</Text>
                   )}
-                  {o.customerAddress && <div className="muted" style={{ fontSize: "0.78rem" }}>{o.customerAddress}</div>}
+                  {o.customerAddress && <Text type="supporting" color="secondary" size="sm">{o.customerAddress}</Text>}
                   {o.createdByName && (
-                    <div className="muted" style={{ fontSize: "0.78rem", marginBottom: 4 }}>Enviado por: {o.createdByName}</div>
+                    <Text type="supporting" color="secondary" size="sm">Enviado por: {o.createdByName}</Text>
                   )}
-                  <ul style={{ margin: "4px 0 10px", paddingLeft: 18, fontSize: "0.9rem" }}>
+                  <VStack gap={1} style={{ margin: "4px 0 10px", paddingLeft: 16, fontSize: "0.9rem" }}>
                     {o.items.map((it, i) => (
-                      <li key={i}>
-                        {it.name} x{it.qty}
+                      <VStack key={i} gap={0}>
+                        <Text type="body" size="sm">{it.name} x{it.qty}</Text>
                         {it.modifiers && Object.keys(it.modifiers).length > 0 && (
-                          <div className="muted" style={{ fontSize: "0.78rem" }}>
-                            {Object.entries(it.modifiers).map(([g, v]) => `${g}: ${Array.isArray(v) ? v.join(", ") : v}`).join(" · ")}
-                          </div>
+                          <Text type="supporting" color="secondary" size="sm">{Object.entries(it.modifiers).map(([g, v]) => `${g}: ${Array.isArray(v) ? v.join(", ") : v}`).join(" · ")}</Text>
                         )}
-                        {it.notes && <div className="muted" style={{ fontSize: "0.78rem" }}>Nota: {it.notes}</div>}
-                      </li>
+                        {it.notes && <Text type="supporting" color="secondary" size="sm">Nota: {it.notes}</Text>}
+                      </VStack>
                     ))}
-                  </ul>
-                  <div className="badge" style={{ ...statusStyle(o.status), marginBottom: 8 }}>{statusLabel(o.status)}</div>
+                  </VStack>
+                  <Badge label={statusLabel(o.status)} variant="neutral" />
                   {col.next && col.action && (
-                    <button className="btn btn-primary btn-sm" style={{ width: "100%" }} onClick={() => updateStatus(o.orderId, col.next!)}>
-                      {col.action}
-                    </button>
+                    <Button label={col.action} variant="primary" size="sm" style={{ width: "100%", marginTop: 8 }} onClick={() => updateStatus(o.orderId, col.next!)} />
                   )}
-                </div>
+                </Card>
               ))}
               {orders.filter(o => o.status === col.key).length === 0 && (
-                <p className="empty" style={{ padding: 16 }}>Sin comandas</p>
+                <Text type="supporting" color="secondary" justify="center" style={{ padding: 16 }}>Sin comandas</Text>
               )}
-            </div>
-          </div>
+            </VStack>
+          </Card>
         ))}
-      </div>
+      </HStack>
     </Layout>
   );
 }

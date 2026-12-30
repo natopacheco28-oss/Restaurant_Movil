@@ -4,7 +4,7 @@ import { changeCredentials } from "../lib/auth";
 import type { User } from "../lib/auth";
 import { useLan } from "../context/LanContext";
 import type { LanOrder, KdsStatus, Sale, ServiceType, TableInfo } from "../types/lanSync";
-import { statusLabel, statusStyle } from "../lib/orderStatus";
+import { statusLabel } from "../lib/orderStatus";
 import type { CartItem } from "../types/cart";
 import { PastaDialog } from "../components/PastaDialog";
 import { PastaConfigDialog } from "../components/PastaConfigDialog";
@@ -21,7 +21,7 @@ import { useToast } from "../components/ui/Toast";
 import { loadProducts, saveProducts } from "../lib/productConfig";
 import type { Product, ProductRecipeItem } from "../lib/productConfig";
 import { addTable } from "../lib/tableConfig";
-import { loadTipConfig, saveTipConfig, loadLogo, saveLogo, readLogoFile } from "../lib/settingsConfig";
+import { loadTipConfig, saveTipConfig, loadLogo, saveLogo, readLogoFile, loadBusinessConfig, saveBusinessConfig, type BusinessConfig } from "../lib/settingsConfig";
 import { loadInventory, saveInventory, newInventoryItem } from "../lib/inventoryConfig";
 import type { InventoryItem } from "../lib/inventoryConfig";
 import { loadCustomers, saveCustomers, newCustomer } from "../lib/customerConfig";
@@ -30,29 +30,36 @@ import { applyDemoData } from "../lib/demoData";
 import { orderSubtotal, serviceLabel } from "../lib/checkout";
 import { ChargeDialog } from "../components/ChargeDialog";
 import { MasterKeyDialog } from "../components/MasterKeyDialog";
+import { VStack } from "@astryxdesign/core/VStack";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Button } from "@astryxdesign/core/Button";
+import { Text } from "@astryxdesign/core/Text";
+import { Card } from "@astryxdesign/core/Card";
+import { Badge } from "@astryxdesign/core/Badge";
 
 const STATUS_KEYS: KdsStatus[] = ["PENDIENTE", "RECIBIDO", "PREPARANDO", "LISTO"];
 
 const TABS = [
   { id: "POS", label: "POS", icon: "🛒" },
+  { id: "Domicilio", label: "A domicilio", icon: "🛵" },
   { id: "Comandas", label: "Comandas", icon: "🧾" },
   { id: "Cobros", label: "Cobros", icon: "💵" },
   { id: "Catalogo", label: "Catálogo", icon: "📋" },
   { id: "Inventario", label: "Inventario", icon: "📦" },
   { id: "Clientes", label: "Clientes", icon: "👥" },
-  { id: "Reportes", label: "Reportes", icon: "📊" },
   { id: "Ajustes", label: "Ajustes", icon: "⚙️" },
 ] as const;
 
 type TabId = typeof TABS[number]["id"];
-type SettingsTab = "usuario" | "impresora" | "mesas" | "propina" | "respaldo" | "acerca";
+type SettingsTab = "principal" | "impresora" | "mesas" | "propina" | "respaldo" | "reportes" | "acerca";
 
 const SETTINGS_TABS: { id: SettingsTab; label: string }[] = [
-  { id: "usuario", label: "Usuario" },
+  { id: "principal", label: "Principal" },
   { id: "impresora", label: "Impresora" },
   { id: "mesas", label: "Mesas" },
   { id: "propina", label: "Propina" },
   { id: "respaldo", label: "Respaldo" },
+  { id: "reportes", label: "Reportes" },
   { id: "acerca", label: "Acerca de" },
 ];
 
@@ -63,10 +70,24 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
   const { show } = useToast();
   const { orders, sales, createOrder, updateStatus, closeTable, payOrders, status, publishCatalog, tables, updateTables, config } = useLan();
   const [tab, setTab] = useState<TabId>("POS");
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>("usuario");
-  const [connectedClients, setConnectedClients] = useState<{ deviceId: string; role: string }[]>([]);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("principal");
+  const [connectedClients, setConnectedClients] = useState<{ deviceId: string; role: string; deviceName?: string }[]>([]);
+  const [dismissedNotifs, setDismissedNotifs] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem("rp_dismissed_notifs");
+      if (raw) { const arr = JSON.parse(raw); if (Array.isArray(arr)) return new Set(arr); }
+    } catch { /* ignore */ }
+    return new Set();
+  });
+  const dismissNotif = (id: string) => {
+    setDismissedNotifs(prev => {
+      const next = new Set(prev);
+      next.add(id);
+      try { localStorage.setItem("rp_dismissed_notifs", JSON.stringify(Array.from(next))); } catch { /* ignore */ }
+      return next;
+    });
+  };
 
-  // Poll connected devices for the main cash register.
   useEffect(() => {
     if (config.role !== "CAJA") return;
     let cancelled = false;
@@ -84,19 +105,15 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [config.role, config.port]);
 
-  // ----- POS -----
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [destination, setDestination] = useState("mostrador"); // mostrador | llevar | domicilio | mesa:<id>
+  const [destination, setDestination] = useState("mostrador");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerAddress, setCustomerAddress] = useState("");
-  const selectedTable = destination.startsWith("mesa:") ? tables.find(t => t.id === destination.slice(5)) : undefined;
+  const selectedTable = useMemo(() => (destination.startsWith("mesa:") ? tables.find(t => t.id === destination.slice(5)) : undefined), [destination, tables]);
   const [pastaOpen, setPastaOpen] = useState(false);
 
-  // ----- Ajustes: mesas -----
   const [newTable, setNewTable] = useState("");
-
-  // ----- Ajustes: credenciales -----
   const [masterOpen, setMasterOpen] = useState(false);
   const [masterPurpose, setMasterPurpose] = useState<"" | "creds" | "demo" | "reset">("");
   const [credOpen, setCredOpen] = useState(false);
@@ -106,23 +123,23 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
-  // ----- Ajustes: impresora -----
   const [printer, setPrinter] = useState<PrinterSettings>(() => loadPrinterSettings());
   const [printerDevices, setPrinterDevices] = useState<PrinterDevice[]>([]);
   const [printerBusy, setPrinterBusy] = useState(false);
   const [printerMsg, setPrinterMsg] = useState("");
 
-  // ----- Ajustes: pasta / logo / propina -----
   const [pastaCfg, setPastaCfg] = useState<PastaConfig>(() => loadPastaConfig());
   const [pastaEditorOpen, setPastaEditorOpen] = useState(false);
-  const pastaBasePrice = pastaCfg.basePrice;
   const [logo, setLogo] = useState<string>(() => loadLogo());
+  const bizInit = loadBusinessConfig();
+  const [bizName, setBizName] = useState(bizInit.name);
+  const [bizAddress, setBizAddress] = useState(bizInit.address);
+  const [bizWhatsapp, setBizWhatsapp] = useState(bizInit.whatsapp);
   const [tipCfg, setTipCfg] = useState(() => loadTipConfig());
-  const [tipPercentInput, setTipPercentInput] = useState(() => String(loadTipConfig().percent));
+  const [tipPercentInput, setTipPercentInput] = useState(() => String(tipCfg.percent));
   const [backupMsg, setBackupMsg] = useState("");
   const backupFileRef = useRef<HTMLInputElement | null>(null);
 
-  // ----- Catálogo -----
   const [products, setProducts] = useState<Product[]>(() => loadProducts());
   const [prodName, setProdName] = useState("");
   const [prodRecipe, setProdRecipe] = useState<ProductRecipeItem[]>([]);
@@ -132,31 +149,36 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
   const [prodIcon, setProdIcon] = useState("🍽️");
   const [editingProduct, setEditingProduct] = useState<string | null>(null);
 
-  // ----- Inventario -----
   const [inventory, setInventory] = useState<InventoryItem[]>(() => loadInventory());
+  const notifications = useMemo(() => inventory.filter(i => i.qty <= i.minStock).map(i => ({ id: i.id, title: "Stock bajo", message: `${i.name}: ${i.qty} ${i.unit} (mínimo ${i.minStock})`, onClick: () => setTab("Inventario") })).filter(n => !dismissedNotifs.has(n.id)), [inventory, dismissedNotifs]);
   const [invName, setInvName] = useState("");
   const [invQty, setInvQty] = useState("");
   const [invUnit, setInvUnit] = useState("pza");
   const [invMin, setInvMin] = useState("");
 
-  // ----- Clientes -----
   const [customers, setCustomers] = useState<Customer[]>(() => loadCustomers());
+
+  const [deliveryMeta, setDeliveryMeta] = useState<Record<string, { repartidor: string; cost: string }>>(() => {
+    try {
+      const raw = localStorage.getItem("rp_delivery_meta");
+      if (raw) { const p = JSON.parse(raw); if (p && typeof p === "object") return p; }
+    } catch { /* ignore */ }
+    return {};
+  });
+  const saveDeliveryMeta = (m: Record<string, { repartidor: string; cost: string }>) => {
+    try { localStorage.setItem("rp_delivery_meta", JSON.stringify(m)); } catch { /* ignore */ }
+  };
+  useEffect(() => { saveDeliveryMeta(deliveryMeta); }, [deliveryMeta]);
   const [cliName, setCliName] = useState("");
   const [cliPhone, setCliPhone] = useState("");
   const [cliAddress, setCliAddress] = useState("");
   const [cliNotes, setCliNotes] = useState("");
 
-  // ----- Reportes -----
   const [reportRange, setReportRange] = useState<"today" | "all">("today");
-
-  // ----- Cobro -----
   const [chargeTarget, setChargeTarget] = useState<{ orders: LanOrder[]; title: string } | null>(null);
 
-  useEffect(() => {
-    if (tab === "Inventario") setInventory(loadInventory());
-  }, [tab]);
 
-  const priceOf = (p: Product) => p.name === PASTA_PRODUCT_NAME ? pastaBasePrice : p.price;
+  const priceOf = (p: Product) => p.name === PASTA_PRODUCT_NAME ? pastaCfg.basePrice : p.price;
   const add = (p: Product) => {
     if (p.name === PASTA_PRODUCT_NAME) { setPastaOpen(true); return; }
     setCart(c => [...c, { name: p.name, price: priceOf(p), qty: 1 }]);
@@ -214,7 +236,6 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
       updatedAt: Date.now(),
     };
     createOrder(o);
-    // Descontar insumos del inventario según la receta de cada producto.
     {
       const currentInv = loadInventory();
       let nextInv = [...currentInv];
@@ -234,7 +255,18 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
         saveInventory(nextInv);
         setInventory(nextInv);
         const low = nextInv.filter(i => i.qty <= i.minStock);
-        if (low.length) show(`Stock bajo: ${low.map(i => i.name).join(", ")}`);
+        if (low.length) {
+          show(`Stock bajo: ${low.map(i => i.name).join(", ")}`);
+          try {
+            if (config.role === "CAJA") {
+              fetch(`http://127.0.0.1:${config.port}/notify`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ title: "Stock bajo", message: low.map(i => `${i.name}: ${i.qty} ${i.unit}`).join(", ") }),
+              }).catch(() => {});
+            }
+          } catch { /* ignore */ }
+        }
       }
     }
     const sentMsg = status === "CONNECTED" ? `Comanda enviada a cocina · ${tableName}` : `Sin conexión LAN. La comanda se enviará al reconectar.`;
@@ -243,12 +275,9 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
     setCustomerName("");
     setCustomerPhone("");
     setCustomerAddress("");
-    // Las comandas de mostrador, llevar y domicilio abren la ventana de cobro.
-    // Las de mesa se cobran hasta que el mesero cierra la cuenta.
     if (serviceType !== "MESA") setChargeTarget({ orders: [o], title: "Cobrar comanda" });
   };
 
-  // ----- Master key flows -----
   const askMaster = (purpose: "creds" | "demo" | "reset") => {
     setMasterPurpose(purpose);
     setMasterOpen(true);
@@ -270,7 +299,6 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
       setInventory(loadInventory());
       setCustomers(loadCustomers());
       setPastaCfg(loadPastaConfig());
-      // tables are reloaded by updateTables via storage reload
       try {
         const raw = localStorage.getItem("rp_tables");
         if (raw) {
@@ -321,7 +349,6 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
     }
   };
 
-  // ----- Printer -----
   const refreshPrinters = async () => {
     setPrinterBusy(true);
     setPrinterMsg("Buscando impresoras Bluetooth...");
@@ -382,18 +409,16 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
       setPrinterBusy(false);
     }
   };
-  const availablePrinters: PrinterDevice[] = (() => {
+  const availablePrinters = useMemo<PrinterDevice[]>(() => {
     const list = [...printerDevices];
     if (printer.address && !list.some(d => d.address === printer.address)) {
       list.unshift({ name: printer.name || "Impresora guardada", address: printer.address });
     }
     return list;
-  })();
+  }, [printerDevices, printer.address, printer.name]);
 
-  // ----- Cobro -----
   const openCharge = (list: LanOrder[], title: string) => {
     if (!list.length) return;
-    // Las mesas solo se cobran cuando el mesero cierra la cuenta.
     if (list.some(o => isTableOrder(o) && !o.accountClosed)) {
       show("El cobro de mesa se realiza cuando el mesero cierra la cuenta.");
       return;
@@ -416,7 +441,6 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
     }
   };
 
-  // ----- Settings: tables / pasta / tip / logo / backup -----
   const handleSavePastaConfig = (c: PastaConfig) => {
     savePastaConfig(c);
     setPastaCfg(c);
@@ -460,6 +484,11 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
     setLogo("");
     show("Logo eliminado");
   };
+  const handleSaveBusiness = () => {
+    const cfg: BusinessConfig = { name: bizName, address: bizAddress, whatsapp: bizWhatsapp };
+    saveBusinessConfig(cfg);
+    show("Datos del negocio guardados");
+  };
   const handleBackupExport = async () => {
     const res = await exportBackup();
     setBackupMsg(res.message);
@@ -473,7 +502,6 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
     if (res.ok) window.setTimeout(() => { window.location.reload(); }, 900);
   };
 
-  // ----- Catálogo -----
   const resetProductForm = () => { setProdName(""); setProdPrice(""); setProdIcon("🍽️"); setEditingProduct(null); setProdRecipe([]); setRecipeInvId(""); setRecipeQty(""); };
   const addRecipeItem = () => {
     if (!recipeInvId) { show("Selecciona un insumo"); return; }
@@ -521,7 +549,6 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
     show("Producto eliminado");
   };
 
-  // ----- Inventario -----
   const handleAddInventory = () => {
     if (!invName.trim()) { show("Ingresa el nombre del insumo"); return; }
     const item = newInventoryItem(invName, Number(invQty.replace(",", ".")) || 0, invUnit, Number(invMin.replace(",", ".")) || 0);
@@ -543,7 +570,6 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
     setInventory(next);
   };
 
-  // ----- Clientes -----
   const handleAddCustomer = () => {
     if (cliName.trim().length < 2) { show("Ingresa el nombre del cliente"); return; }
     const next = [...customers, newCustomer(cliName, cliPhone, cliAddress, cliNotes)];
@@ -559,12 +585,11 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
     setCustomers(next);
   };
 
-  // ----- Reportes -----
+  const [todayStart] = useState(() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); });
   const reportSales = useMemo(() => {
     if (reportRange === "all") return [...sales].sort((a, b) => b.createdAt - a.createdAt);
-    const start = new Date(); start.setHours(0, 0, 0, 0);
-    return sales.filter(s => s.createdAt >= start.getTime()).sort((a, b) => b.createdAt - a.createdAt);
-  }, [sales, reportRange]);
+    return sales.filter(s => s.createdAt >= todayStart).sort((a, b) => b.createdAt - a.createdAt);
+  }, [sales, reportRange, todayStart]);
   const reportTotal = reportSales.reduce((s, x) => s + x.total, 0);
   const reportByPayment = useMemo(() => {
     const map: Record<string, number> = {};
@@ -582,7 +607,6 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
     return Object.entries(map).sort((a, b) => b[1].total - a[1].total).slice(0, 8);
   }, [reportSales]);
 
-  // ----- Cobros groups -----
   const { closed: closedAccounts, open: openTableAccounts } = useMemo(() => {
     const closed = new Map<string, LanOrder[]>();
     const open = new Map<string, LanOrder[]>();
@@ -621,109 +645,202 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
   );
 
   return (
-    <Layout user={user} onLogout={onLogout} title="Principal" lanStatus={status} onPair={onPair} onResetRole={onResetRole} bottomNav={bottomNav} connectedClients={connectedClients} notifications={inventory.filter(i => i.qty <= i.minStock).map(i => ({ id: i.id, title: "Stock bajo", message: `${i.name}: ${i.qty} ${i.unit} (mínimo ${i.minStock})`, onClick: () => setTab("Inventario") }))}>
+    <Layout user={user} onLogout={onLogout} title="Principal" lanStatus={status} onPair={onPair} onResetRole={onResetRole} bottomNav={bottomNav} connectedClients={connectedClients} notifications={notifications} onDismissNotification={dismissNotif}>
       {tab === "POS" && (
-        <div className="pos-layout">
-          <div>
-            <h2 className="title">Punto de venta</h2>
-            <p className="subtitle">Toca un producto para agregarlo a la comanda.</p>
-            {orders.length > 0 && (
-              <div className="row" style={{ marginBottom: 14 }}>
-                {STATUS_KEYS.map(s => (
-                  <span key={s} className="badge" style={statusStyle(s)}>
-                    {statusLabel(s)}: {orders.filter(o => o.status === s).length}
-                  </span>
-                ))}
+        <VStack gap={3}>
+          <VStack gap={0}>
+            <Text type="body" weight="semibold">Punto de venta</Text>
+            <Text type="supporting" color="secondary">Toca un producto para agregarlo a la comanda.</Text>
+          </VStack>
+          {orders.length > 0 && (
+            <HStack gap={2} style={{ marginBottom: 14, flexWrap: "wrap" }}>
+              {STATUS_KEYS.map(s => (
+                <Badge key={s} label={`${statusLabel(s)}: ${orders.filter(o => o.status === s).length}`} variant="neutral" />
+              ))}
+            </HStack>
+          )}
+          <div className="grid grid-4">
+            {products.map(p => (
+              <div key={p.name} className="product-card" onClick={() => add(p)}>
+                <div className="product-card-img">{p.icon}</div>
+                <p className="product-card-name">{p.name}</p>
+                <p className="product-card-price">${priceOf(p).toFixed(2)}</p>
               </div>
-            )}
-            <div className="grid grid-4">
-              {products.map(p => (
-                <div key={p.name} className="product-card" onClick={() => add(p)}>
-                  <div className="product-card-img">{p.icon}</div>
-                  <p className="product-card-name">{p.name}</p>
-                  <p className="product-card-price">${priceOf(p).toFixed(2)}</p>
+            ))}
+            {products.length === 0 && <div className="empty" style={{ gridColumn: "1 / -1" }}><div className="empty-icon">📋</div>Sin productos. Agrégalos en Catálogo o Datos demo.</div>}
+          </div>
+          <Card padding={3} style={{ position: "sticky", top: 80, alignSelf: "start" }}>
+            <VStack gap={2}>
+              <Text type="body" weight="semibold">Comanda</Text>
+              <Text type="supporting" color="secondary">{cart.length} productos</Text>
+              <VStack gap={1}>
+                <Text type="label" weight="medium">Destino del pedido</Text>
+                <select className="select" value={destination} onChange={e => setDestination(e.target.value)}>
+                  <option value="mostrador">Mostrador (sin mesa)</option>
+                  <option value="llevar">Para llevar</option>
+                  <option value="domicilio">A domicilio</option>
+                  {tables.length > 0 && (
+                    <optgroup label="Mesas">
+                      {tables.map(t => <option key={t.id} value={`mesa:${t.id}`}>{t.name}</option>)}
+                    </optgroup>
+                  )}
+                </select>
+              </VStack>
+              {(destination === "domicilio" || destination === "llevar" || destination === "mostrador") && (
+                <VStack gap={2} style={{ marginBottom: 12 }}>
+                  <input className="input" placeholder={destination === "mostrador" ? "Nombre del cliente (opcional)" : "Nombre del cliente"} value={customerName} onChange={e => setCustomerName(e.target.value)} />
+                  {(destination === "domicilio" || destination === "llevar") && (
+                    <input className="input" inputMode="tel" placeholder="Teléfono" value={customerPhone} onChange={e => setCustomerPhone(e.target.value)} />
+                  )}
+                  {destination === "domicilio" && (
+                    <input className="input" placeholder="Dirección de entrega" value={customerAddress} onChange={e => setCustomerAddress(e.target.value)} />
+                  )}
+                </VStack>
+              )}
+              {cart.length === 0 ? (
+                <div className="empty"><div className="empty-icon">🛒</div>Sin productos</div>
+              ) : (
+                <VStack gap={2} style={{ maxHeight: 320, overflow: "auto" }}>
+                  {cart.map((c, i) => (
+                    <div key={i} style={{ padding: "8px 10px", background: "var(--color-surface-2)", borderRadius: "var(--radius-sm)" }}>
+                      <HStack hAlign="between" vAlign="center">
+                        <Text type="body" size="sm">{c.name}</Text>
+                        <HStack gap={2} vAlign="center">
+                          <Text type="body" size="sm" weight="semibold">${(c.price * c.qty).toFixed(2)}</Text>
+                          <Button label="✕" icon={<span>✕</span>} variant="ghost" size="sm" isIconOnly onClick={() => remove(i)} />
+                        </HStack>
+                      </HStack>
+                      {c.modifiers && c.modifiers.length > 0 && (
+                        <Text type="supporting" color="secondary" size="sm">{c.modifiers.map(m => `${m.group}: ${m.option}`).join(" · ")}</Text>
+                      )}
+                      {c.note && <Text type="supporting" color="secondary" size="sm">Nota: {c.note}</Text>}
+                    </div>
+                  ))}
+                </VStack>
+              )}
+              <div style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid var(--color-border)" }}>
+                <HStack hAlign="between" vAlign="center" style={{ marginBottom: 12 }}>
+                  <Text type="body" weight="semibold">Total</Text>
+                  <Text type="body" weight="bold" style={{ fontSize: "1.3rem", color: "var(--color-primary)" }}>${total.toFixed(2)}</Text>
+                </HStack>
+                <HStack gap={2}>
+                  <Button label="Enviar comanda" variant="primary" style={{ flex: 1 }} isDisabled={cart.length === 0} onClick={sendOrder} />
+                  <Button label="Limpiar" variant="secondary" onClick={() => setCart([])} />
+                </HStack>
+              </div>
+            </VStack>
+          </Card>
+        </VStack>
+      )}
+
+      {tab === "Domicilio" && (
+        <VStack gap={3}>
+          <Card padding={3}>
+            <Text type="body" weight="semibold">Envíos a domicilio</Text>
+            <Text type="supporting" color="secondary">Gestiona pedidos a domicilio: cliente, dirección, repartidor y costo de envío.</Text>
+          </Card>
+
+          <Card padding={3}>
+            <Text type="body" weight="semibold">Registrar cliente nuevo</Text>
+            <Text type="supporting" color="secondary">Agrega los datos del cliente para usarlos en los envíos.</Text>
+            <div className="grid grid-4" style={{ marginTop: 8 }}>
+              <div>
+                <label className="label">Nombre</label>
+                <input className="input" placeholder="Nombre del cliente" value={cliName} onChange={e => setCliName(e.target.value)} />
+              </div>
+              <div>
+                <label className="label">Teléfono / WhatsApp</label>
+                <input className="input" inputMode="tel" placeholder="Teléfono" value={cliPhone} onChange={e => setCliPhone(e.target.value)} />
+              </div>
+              <div>
+                <label className="label">Dirección</label>
+                <input className="input" placeholder="Dirección de entrega" value={cliAddress} onChange={e => setCliAddress(e.target.value)} />
+              </div>
+              <div>
+                <label className="label">Notas</label>
+                <input className="input" placeholder="Notas" value={cliNotes} onChange={e => setCliNotes(e.target.value)} />
+              </div>
+            </div>
+            <HStack gap={2} style={{ marginTop: 12 }}>
+              <Button label="Agregar cliente" variant="primary" onClick={handleAddCustomer} />
+            </HStack>
+          </Card>
+
+          <Card padding={3}>
+            <Text type="body" weight="semibold">Clientes registrados ({customers.length})</Text>
+            <VStack gap={2} style={{ marginTop: 8 }}>
+              {customers.map(c => (
+                <div key={c.id} className="card-flat" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  <div>
+                    <strong>{c.name}</strong>
+                    <div className="muted" style={{ fontSize: "0.8rem" }}>
+                      {c.phone && `📞 ${c.phone}`} {c.address && `· 📍 ${c.address}`} {c.notes && `· ${c.notes}`}
+                    </div>
+                  </div>
+                  <Button label="Eliminar" variant="destructive" size="sm" onClick={() => deleteCustomer(c.id)} />
                 </div>
               ))}
-              {products.length === 0 && <div className="empty" style={{ gridColumn: "1 / -1" }}><div className="empty-icon">📋</div>Sin productos. Agrégalos en Catálogo o Datos demo.</div>}
-            </div>
-          </div>
-          <div className="card" style={{ position: "sticky", top: 80, alignSelf: "start" }}>
-            <h3 className="title" style={{ fontSize: "1.1rem" }}>Comanda</h3>
-            <p className="subtitle">{cart.length} productos</p>
-            <div style={{ marginBottom: 12 }}>
-              <label className="label">Destino del pedido</label>
-              <select className="select" value={destination} onChange={e => setDestination(e.target.value)}>
-                <option value="mostrador">Mostrador (sin mesa)</option>
-                <option value="llevar">Para llevar</option>
-                <option value="domicilio">A domicilio</option>
-                {tables.length > 0 && (
-                  <optgroup label="Mesas">
-                    {tables.map(t => <option key={t.id} value={`mesa:${t.id}`}>{t.name}</option>)}
-                  </optgroup>
-                )}
-              </select>
-            </div>
-            {(destination === "domicilio" || destination === "llevar" || destination === "mostrador") && (
-              <div className="col" style={{ gap: 8, marginBottom: 12 }}>
-                <input className="input" placeholder={destination === "mostrador" ? "Nombre del cliente (opcional)" : "Nombre del cliente"} value={customerName} onChange={e => setCustomerName(e.target.value)} />
-                {(destination === "domicilio" || destination === "llevar") && (
-                  <input className="input" inputMode="tel" placeholder="Teléfono" value={customerPhone} onChange={e => setCustomerPhone(e.target.value)} />
-                )}
-                {destination === "domicilio" && (
-                  <input className="input" placeholder="Dirección de entrega" value={customerAddress} onChange={e => setCustomerAddress(e.target.value)} />
-                )}
-              </div>
-            )}
-            {cart.length === 0 ? (
-              <div className="empty"><div className="empty-icon">🛒</div>Sin productos</div>
-            ) : (
-              <div className="col" style={{ gap: 8, maxHeight: 320, overflow: "auto" }}>
-                {cart.map((c, i) => (
-                  <div key={i} style={{ padding: "8px 10px", background: "var(--color-surface-2)", borderRadius: "var(--radius-sm)" }}>
-                    <div className="row" style={{ justifyContent: "space-between" }}>
-                      <span>{c.name}</span>
-                      <span className="row" style={{ gap: 8 }}>
-                        <span style={{ fontWeight: 600 }}>${(c.price * c.qty).toFixed(2)}</span>
-                        <button className="btn btn-ghost btn-sm" onClick={() => remove(i)} aria-label="Quitar">✕</button>
-                      </span>
+              {customers.length === 0 && <div className="empty" style={{ padding: 20 }}>Sin clientes registrados</div>}
+            </VStack>
+          </Card>
+
+          <Card padding={3}>
+            <Text type="body" weight="semibold">Pedidos a domicilio</Text>
+            <Text type="supporting" color="secondary">Asigna el repartidor y el costo de envío. Los pedidos se cobran en Cobros.</Text>
+            <VStack gap={2} style={{ marginTop: 8 }}>
+              {orders.filter(o => (o.serviceType || "") === "DOMICILIO").sort((a, b) => b.createdAt - a.createdAt).map(o => {
+                const meta = (deliveryMeta[o.orderId] || { repartidor: "", cost: "" });
+                return (
+                  <div key={o.orderId} className="card-flat" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    <HStack hAlign="between" vAlign="center" style={{ flexWrap: "wrap" }}>
+                      <Text type="body" weight="semibold">#{o.orderId.slice(0, 6)} · {o.customerName || "Sin nombre"}</Text>
+                      <Badge label={statusLabel(o.status)} variant="neutral" />
+                    </HStack>
+                    <div className="muted" style={{ fontSize: "0.8rem" }}>
+                      {o.customerPhone && `📞 ${o.customerPhone} `}
+                      {o.customerAddress && `· 📍 ${o.customerAddress}`}
                     </div>
-                    {c.modifiers && c.modifiers.length > 0 && (
-                      <div className="muted" style={{ fontSize: "0.78rem", marginTop: 2 }}>
-                        {c.modifiers.map(m => `${m.group}: ${m.option}`).join(" · ")}
+                    <div className="muted" style={{ fontSize: "0.8rem" }}>
+                      {o.items.map(i => `${i.name} x${i.qty}`).join(", ")} · Total {orderSubtotal([o]).toFixed(2)}
+                    </div>
+                    <div className="grid grid-2" style={{ marginTop: 4 }}>
+                      <div>
+                        <label className="label">Repartidor</label>
+                        <input className="input" placeholder="Nombre del repartidor" value={meta.repartidor} onChange={e => setDeliveryMeta(prev => ({ ...prev, [o.orderId]: { ...meta, repartidor: e.target.value } }))} />
                       </div>
+                      <div>
+                        <label className="label">Costo de envío</label>
+                        <input className="input" inputMode="decimal" placeholder="0.00" value={meta.cost} onChange={e => setDeliveryMeta(prev => ({ ...prev, [o.orderId]: { ...meta, cost: e.target.value.replace(/[^0-9.,]/g, "") } }))} />
+                      </div>
+                    </div>
+                    {o.charged ? <Badge label="Cobrado" variant="success" /> : (
+                      <HStack gap={2}>
+                        <Button label="Cobrar" variant="primary" size="sm" onClick={() => openCharge([o], "Cobrar pedido a domicilio")} />
+                        <Button label="Imprimir" variant="secondary" size="sm" onClick={() => handlePrintOrders([o])} />
+                      </HStack>
                     )}
-                    {c.note && <div className="muted" style={{ fontSize: "0.78rem", marginTop: 2 }}>Nota: {c.note}</div>}
                   </div>
-                ))}
-              </div>
-            )}
-            <div style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid var(--color-border)" }}>
-              <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
-                <span style={{ fontWeight: 600 }}>Total</span>
-                <span style={{ fontWeight: 700, fontSize: "1.3rem", color: "var(--color-primary)" }}>${total.toFixed(2)}</span>
-              </div>
-              <div className="row">
-                <button className="btn btn-primary" style={{ flex: 1 }} disabled={cart.length === 0} onClick={sendOrder}>Enviar comanda</button>
-                <button className="btn" onClick={() => setCart([])}>Limpiar</button>
-              </div>
-            </div>
-          </div>
-        </div>
+                );
+              })}
+              {orders.filter(o => (o.serviceType || "") === "DOMICILIO").length === 0 && <div className="empty" style={{ padding: 20 }}>Sin pedidos a domicilio</div>}
+            </VStack>
+          </Card>
+        </VStack>
       )}
 
       {tab === "Comandas" && (
-        <div className="card">
-          <h2 className="title">Comandas</h2>
-          <p className="subtitle">{orders.length} comandas activas. Puedes imprimir cualquier comanda; las mesas se cobran cuando el mesero cierra la cuenta.</p>
-          <div className="col" style={{ gap: 10 }}>
+        <Card padding={3}>
+          <Text type="body" weight="semibold">Comandas</Text>
+          <Text type="supporting" color="secondary">{orders.length} comandas activas. Puedes imprimir cualquier comanda; las mesas se cobran cuando el mesero cierra la cuenta.</Text>
+          <VStack gap={2} style={{ marginTop: 8 }}>
             {[...orders].sort((a, b) => b.createdAt - a.createdAt).map(o => {
               const svc = o.serviceType || (o.tableId ? "MESA" : "MOSTRADOR");
               return (
                 <div key={o.orderId} className="card-flat" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
                   <div>
-                    <strong>#{o.orderId.slice(0, 6)}</strong> · {serviceLabel(svc)} · {o.tableName} · {o.items.map(i => `${i.name} x${i.qty}`).join(", ")}
-                    {o.accountClosed && <span className="badge" style={{ marginLeft: 8, background: "var(--color-success-soft)", color: "var(--color-success)" }}>Cuenta cerrada por mesero</span>}
-                    {o.charged && <span className="badge" style={{ marginLeft: 8, background: "var(--color-primary-soft, #e0e7ff)", color: "var(--color-primary)" }}>Cobrado</span>}
+                    <strong>{o.createdByName || "Sin nombre"}</strong> · {serviceLabel(svc)} · {o.tableName} · {o.items.map(i => `${i.name} x${i.qty}`).join(", ")}
+                    {o.accountClosed && <Badge label="Cuenta cerrada por mesero" variant="success" />}
+                    {o.charged && <Badge label="Cobrado" variant="neutral" />}
                     {o.customerName && <div className="muted" style={{ fontSize: "0.8rem" }}>Cliente: {o.customerName}{o.customerPhone ? ` · ${o.customerPhone}` : ""}{o.customerAddress ? ` · ${o.customerAddress}` : ""}</div>}
                     {o.items.some(i => i.modifiers && Object.keys(i.modifiers).length) && (
                       <div className="muted" style={{ fontSize: "0.75rem" }}>
@@ -731,134 +848,134 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
                       </div>
                     )}
                     <div className="muted" style={{ fontSize: "0.8rem", marginTop: 4 }}>
-                      <span className="badge" style={statusStyle(o.status)}>{statusLabel(o.status)}</span>
+                      <Badge label={statusLabel(o.status)} variant="neutral" />
                       {o.createdByName ? <span> · Enviado por {o.createdByName}</span> : null}
                       <span> · Total ${orderSubtotal([o]).toFixed(2)}</span>
                     </div>
                   </div>
-                  <div className="row">
+                  <HStack gap={2} style={{ flexWrap: "wrap" }}>
                     {o.status === "PENDIENTE" && (
-                      <button className="btn btn-sm" onClick={() => updateStatus(o.orderId, "RECIBIDO")}>Recibido</button>
+                      <Button label="Recibido" variant="secondary" size="sm" onClick={() => updateStatus(o.orderId, "RECIBIDO")} />
                     )}
                     {o.status === "RECIBIDO" && (
-                      <button className="btn btn-sm" onClick={() => updateStatus(o.orderId, "PREPARANDO")}>En preparación</button>
+                      <Button label="En preparación" variant="secondary" size="sm" onClick={() => updateStatus(o.orderId, "PREPARANDO")} />
                     )}
                     {o.status === "PREPARANDO" && (
-                      <button className="btn btn-primary btn-sm" onClick={() => updateStatus(o.orderId, "LISTO")}>Listo para entregar</button>
+                      <Button label="Listo para entregar" variant="primary" size="sm" onClick={() => updateStatus(o.orderId, "LISTO")} />
                     )}
                     {o.status === "LISTO" && (
-                      <button className="btn btn-primary btn-sm" onClick={() => updateStatus(o.orderId, "ENTREGADO")}>Entregado</button>
+                      <Button label="Entregado" variant="primary" size="sm" onClick={() => updateStatus(o.orderId, "ENTREGADO")} />
                     )}
                     {o.status !== "ENTREGADO" && o.status !== "CANCELADO" && (
-                      <button className="btn btn-sm btn-danger" onClick={() => {
+                      <Button label="Cancelar" variant="destructive" size="sm" onClick={() => {
                         if (window.confirm(`¿Cancelar la comanda #${o.orderId.slice(0, 6)}?`)) updateStatus(o.orderId, "CANCELADO");
-                      }}>Cancelar</button>
+                      }} />
                     )}
                     {isTableOrder(o) ? (
-                      <span className="muted" style={{ fontSize: "0.78rem" }}>
+                      <Text type="supporting" color="secondary" size="sm">
                         {o.accountClosed ? "Cuenta cerrada: cobrar en Cobros" : "El mesero debe cerrar la cuenta"}
-                      </span>
+                      </Text>
                     ) : (!o.charged && o.status !== "CANCELADO" ? (
-                      <button className="btn btn-primary btn-sm" onClick={() => openCharge([o], "Cobrar comanda")}>Cobrar</button>
+                      <Button label="Cobrar" variant="primary" size="sm" onClick={() => openCharge([o], "Cobrar comanda")} />
                     ) : null)}
-                    <button className="btn btn-sm" onClick={() => handlePrintOrders([o])}>Imprimir</button>
+                    <Button label="Imprimir" variant="secondary" size="sm" onClick={() => handlePrintOrders([o])} />
                     {o.tableId && (
-                      <button className="btn btn-sm" onClick={() => {
+                      <Button label="Liberar mesa" variant="secondary" size="sm" onClick={() => {
                         if (window.confirm(`¿Liberar ${o.tableName} sin cobrar? Los pedidos de la mesa se quitarán del tablero.`)) closeTable(o.tableId);
-                      }}>Liberar mesa</button>
+                      }} />
                     )}
-                  </div>
+                  </HStack>
                 </div>
               );
             })}
             {orders.length === 0 && <div className="empty"><div className="empty-icon">🧾</div>Sin comandas</div>}
-          </div>
-        </div>
+          </VStack>
+        </Card>
       )}
 
       {tab === "Cobros" && (
-        <div className="col">
-          <div className="card">
-            <h2 className="title">Cuentas cerradas por meseros</h2>
-            <p className="subtitle">Mesas que los meseros cerraron y están listas para cobrar e imprimir.</p>
-            <div className="col" style={{ gap: 10 }}>
+        <VStack gap={3}>
+          <Card padding={3}>
+            <Text type="body" weight="semibold">Cuentas cerradas por meseros</Text>
+            <Text type="supporting" color="secondary">Mesas que los meseros cerraron y están listas para cobrar e imprimir.</Text>
+            <VStack gap={2} style={{ marginTop: 8 }}>
               {closedAccounts.map(acc => (
                 <div key={acc.tableId} className="card-flat">
-                  <div className="row" style={{ justifyContent: "space-between", marginBottom: 6 }}>
-                    <strong>{acc.tableName} · {acc.orders.length} pedido(s)</strong>
-                    <strong>${orderSubtotal(acc.orders).toFixed(2)}</strong>
-                  </div>
-                  <div className="muted" style={{ fontSize: "0.82rem", marginBottom: 8 }}>
+                  <HStack hAlign="between" vAlign="center" style={{ marginBottom: 6 }}>
+                    <Text type="body" weight="semibold">{acc.tableName} · {acc.orders.length} pedido(s)</Text>
+                    <Text type="body" weight="bold">${orderSubtotal(acc.orders).toFixed(2)}</Text>
+                  </HStack>
+                  <Text type="supporting" color="secondary" size="sm" style={{ marginBottom: 8 }}>
                     {acc.orders.flatMap(o => o.items).map(i => `${i.name} x${i.qty}`).join(", ")}
-                  </div>
-                  <div className="row">
-                    <button className="btn btn-primary btn-sm" onClick={() => openCharge(acc.orders, `Cobrar ${acc.tableName}`)}>Cobrar e imprimir</button>
-                    <button className="btn btn-sm" onClick={() => handlePrintOrders(acc.orders)}>Imprimir comandas</button>
-                  </div>
+                  </Text>
+                  <HStack gap={2}>
+                    <Button label="Cobrar e imprimir" variant="primary" size="sm" onClick={() => openCharge(acc.orders, `Cobrar ${acc.tableName}`)} />
+                    <Button label="Imprimir comandas" variant="secondary" size="sm" onClick={() => handlePrintOrders(acc.orders)} />
+                  </HStack>
                 </div>
               ))}
               {closedAccounts.length === 0 && <div className="empty" style={{ padding: 20 }}><div className="empty-icon">💵</div>No hay cuentas cerradas por meseros</div>}
-            </div>
-          </div>
+            </VStack>
+          </Card>
 
-          <div className="card">
-            <h2 className="title">Cuentas abiertas por mesa</h2>
-            <p className="subtitle">El cobro se realiza hasta que el mesero cierra la cuenta. Puedes imprimir las comandas para preparar el cobro.</p>
-            <div className="col" style={{ gap: 10 }}>
+          <Card padding={3}>
+            <Text type="body" weight="semibold">Cuentas abiertas por mesa</Text>
+            <Text type="supporting" color="secondary">El cobro se realiza hasta que el mesero cierra la cuenta. Puedes imprimir las comandas para preparar el cobro.</Text>
+            <VStack gap={2} style={{ marginTop: 8 }}>
               {openTableAccounts.map(acc => (
                 <div key={acc.tableId} className="card-flat">
-                  <div className="row" style={{ justifyContent: "space-between", marginBottom: 6 }}>
-                    <strong>{acc.tableName} · {acc.orders.length} pedido(s)</strong>
-                    <strong>${orderSubtotal(acc.orders).toFixed(2)}</strong>
-                  </div>
-                  <div className="muted" style={{ fontSize: "0.82rem", marginBottom: 8 }}>
+                  <HStack hAlign="between" vAlign="center" style={{ marginBottom: 6 }}>
+                    <Text type="body" weight="semibold">{acc.tableName} · {acc.orders.length} pedido(s)</Text>
+                    <Text type="body" weight="bold">${orderSubtotal(acc.orders).toFixed(2)}</Text>
+                  </HStack>
+                  <Text type="supporting" color="secondary" size="sm" style={{ marginBottom: 8 }}>
                     {acc.orders.flatMap(o => o.items).map(i => `${i.name} x${i.qty}`).join(", ")}
-                  </div>
-                  <div className="row" style={{ justifyContent: "space-between" }}>
-                    <span className="muted" style={{ fontSize: "0.78rem" }}>Cuenta abierta: esperando cierre del mesero</span>
-                    <button className="btn btn-sm" onClick={() => handlePrintOrders(acc.orders)}>Imprimir comandas</button>
-                  </div>
+                  </Text>
+                  <HStack hAlign="between" vAlign="center">
+                    <Text type="supporting" color="secondary" size="sm">Cuenta abierta: esperando cierre del mesero</Text>
+                    <Button label="Imprimir comandas" variant="secondary" size="sm" onClick={() => handlePrintOrders(acc.orders)} />
+                  </HStack>
                 </div>
               ))}
               {openTableAccounts.length === 0 && <div className="empty" style={{ padding: 20 }}>Sin cuentas abiertas de mesa</div>}
-            </div>
-          </div>
+            </VStack>
+          </Card>
 
-          <div className="card">
-            <h2 className="title">Para llevar, domicilio y mostrador</h2>
-            <p className="subtitle">Pedidos que no son de mesa, listos para cobrar cuando cocina termine o al momento.</p>
-            <div className="col" style={{ gap: 10 }}>
+          <Card padding={3}>
+            <Text type="body" weight="semibold">Para llevar, domicilio y mostrador</Text>
+            <Text type="supporting" color="secondary">Pedidos que no son de mesa, listos para cobrar cuando cocina termine o al momento.</Text>
+            <VStack gap={2} style={{ marginTop: 8 }}>
               {counterOrders.map(o => (
                 <div key={o.orderId} className="card-flat">
-                  <div className="row" style={{ justifyContent: "space-between", marginBottom: 6 }}>
-                    <strong>#{o.orderId.slice(0, 6)} · {serviceLabel(o.serviceType || "MOSTRADOR")} · {o.tableName}</strong>
-                    <strong>${orderSubtotal([o]).toFixed(2)}</strong>
-                  </div>
-                  <div className="muted" style={{ fontSize: "0.82rem", marginBottom: 4 }}>
+                  <HStack hAlign="between" vAlign="center" style={{ marginBottom: 6 }}>
+                    <Text type="body" weight="semibold">{o.createdByName || "Sin nombre"} · {serviceLabel(o.serviceType || "MOSTRADOR")} · {o.tableName}</Text>
+                    <Text type="body" weight="bold">${orderSubtotal([o]).toFixed(2)}</Text>
+                  </HStack>
+                  <Text type="supporting" color="secondary" size="sm" style={{ marginBottom: 4 }}>
                     {o.items.map(i => `${i.name} x${i.qty}`).join(", ")}
-                  </div>
+                  </Text>
                   {o.customerName && (
-                    <div className="muted" style={{ fontSize: "0.8rem", marginBottom: 6 }}>
+                    <Text type="supporting" color="secondary" size="sm" style={{ marginBottom: 6 }}>
                       {o.customerName}{o.customerPhone ? ` · ${o.customerPhone}` : ""}{o.customerAddress ? ` · ${o.customerAddress}` : ""}
-                    </div>
+                    </Text>
                   )}
-                  <div className="row">
-                    <button className="btn btn-primary btn-sm" onClick={() => openCharge([o], "Cobrar pedido")}>Cobrar e imprimir</button>
-                    <button className="btn btn-sm" onClick={() => handlePrintOrders([o])}>Imprimir comanda</button>
-                  </div>
+                  <HStack gap={2}>
+                    <Button label="Cobrar e imprimir" variant="primary" size="sm" onClick={() => openCharge([o], "Cobrar pedido")} />
+                    <Button label="Imprimir comanda" variant="secondary" size="sm" onClick={() => handlePrintOrders([o])} />
+                  </HStack>
                 </div>
               ))}
               {counterOrders.length === 0 && <div className="empty" style={{ padding: 20 }}>Sin pedidos para llevar / domicilio / mostrador</div>}
-            </div>
-          </div>
-        </div>
+            </VStack>
+          </Card>
+        </VStack>
       )}
 
       {tab === "Catalogo" && (
-        <div className="col">
-          <div className="card">
-            <h2 className="title">Catálogo</h2>
-            <p className="subtitle">Agrega, edita o elimina productos. Se sincronizan con mesero y cocina.</p>
+        <VStack gap={3}>
+          <Card padding={3}>
+            <Text type="body" weight="semibold">Catálogo</Text>
+            <Text type="supporting" color="secondary">Agrega, edita o elimina productos. Se sincronizan con mesero y cocina.</Text>
             <div className="grid grid-3" style={{ marginTop: 8 }}>
               <div>
                 <label className="label">Nombre</label>
@@ -876,57 +993,57 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
             {inventory.length > 0 && (
               <div style={{ marginTop: 12 }}>
                 <label className="label">Insumos que consume este producto (receta aproximada)</label>
-                <div className="row" style={{ gap: 8, marginBottom: 8 }}>
+                <HStack gap={2} style={{ marginBottom: 8, flexWrap: "wrap" }}>
                   <select className="select" style={{ flex: 2 }} value={recipeInvId} onChange={e => setRecipeInvId(e.target.value)}>
                     <option value="">Selecciona insumo</option>
                     {inventory.map(i => <option key={i.id} value={i.id}>{i.name} ({i.unit})</option>)}
                   </select>
                   <input className="input" style={{ flex: 1 }} inputMode="decimal" placeholder="Cantidad" value={recipeQty} onChange={e => setRecipeQty(e.target.value.replace(/[^0-9.,]/g, ""))} />
-                  <button className="btn btn-sm" onClick={addRecipeItem}>Agregar</button>
-                </div>
+                  <Button label="Agregar" variant="secondary" size="sm" onClick={addRecipeItem} />
+                </HStack>
                 {prodRecipe.length > 0 && (
-                  <div className="col" style={{ gap: 6 }}>
+                  <VStack gap={1}>
                     {prodRecipe.map(r => {
                       const it = inventory.find(i => i.id === r.inventoryId);
                       return (
-                        <div key={r.inventoryId} className="row" style={{ justifyContent: "space-between", padding: "6px 8px", background: "var(--color-surface-2)", borderRadius: "var(--radius-sm)" }}>
-                          <span>{it?.name || r.inventoryId} · {r.qty} {it?.unit}</span>
-                          <button className="btn btn-ghost btn-sm" onClick={() => setProdRecipe(prev => prev.filter(x => x.inventoryId !== r.inventoryId))}>✕</button>
-                        </div>
+                        <HStack key={r.inventoryId} hAlign="between" vAlign="center" style={{ padding: "6px 8px", background: "var(--color-surface-2)", borderRadius: "var(--radius-sm)" }}>
+                          <Text type="body" size="sm">{it?.name || r.inventoryId} · {r.qty} {it?.unit}</Text>
+                          <Button label="✕" icon={<span>✕</span>} variant="ghost" size="sm" isIconOnly onClick={() => setProdRecipe(prev => prev.filter(x => x.inventoryId !== r.inventoryId))} />
+                        </HStack>
                       );
                     })}
-                  </div>
+                  </VStack>
                 )}
               </div>
             )}
-            <div className="row" style={{ marginTop: 12 }}>
-              <button className="btn btn-primary" onClick={handleSaveProduct}>{editingProduct ? "Guardar cambios" : "Agregar producto"}</button>
-              {editingProduct && <button className="btn" onClick={resetProductForm}>Cancelar edición</button>}
-            </div>
-          </div>
-          <div className="card">
-            <h3 className="title" style={{ fontSize: "1.05rem" }}>Productos ({products.length})</h3>
-            <div className="col" style={{ gap: 8, marginTop: 10 }}>
+            <HStack gap={2} style={{ marginTop: 12, flexWrap: "wrap" }}>
+              <Button label={editingProduct ? "Guardar cambios" : "Agregar producto"} variant="primary" onClick={handleSaveProduct} />
+              {editingProduct && <Button label="Cancelar edición" variant="secondary" onClick={resetProductForm} />}
+            </HStack>
+          </Card>
+          <Card padding={3}>
+            <Text type="body" weight="semibold">Productos ({products.length})</Text>
+            <VStack gap={2} style={{ marginTop: 10 }}>
               {products.map(p => (
                 <div key={p.name} className="card-flat" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                   <span><span style={{ fontSize: "1.3rem", marginRight: 8 }}>{p.icon}</span><strong>{p.name}</strong> · ${Number(p.price).toFixed(2)}{p.recipe && p.recipe.length > 0 && <span className="muted" style={{ fontSize: "0.78rem" }}> · {p.recipe.length} insumo(s)</span>}</span>
-                  <span className="row">
-                    <button className="btn btn-sm" onClick={() => handleEditProduct(p)}>Editar</button>
-                    <button className="btn btn-sm btn-danger" onClick={() => handleDeleteProduct(p)}>Eliminar</button>
-                  </span>
+                  <HStack gap={2}>
+                    <Button label="Editar" variant="secondary" size="sm" onClick={() => handleEditProduct(p)} />
+                    <Button label="Eliminar" variant="destructive" size="sm" onClick={() => handleDeleteProduct(p)} />
+                  </HStack>
                 </div>
               ))}
               {products.length === 0 && <div className="empty" style={{ padding: 20 }}>Sin productos</div>}
-            </div>
-          </div>
-        </div>
+            </VStack>
+          </Card>
+        </VStack>
       )}
 
       {tab === "Inventario" && (
-        <div className="col">
-          <div className="card">
-            <h2 className="title">Inventario</h2>
-            <p className="subtitle">Controla insumos y existencias. Los insumos bajo mínimo se marcan en rojo.</p>
+        <VStack gap={3}>
+          <Card padding={3}>
+            <Text type="body" weight="semibold">Inventario</Text>
+            <Text type="supporting" color="secondary">Controla insumos y existencias. Los insumos bajo mínimo se marcan en rojo.</Text>
             <div className="grid grid-4" style={{ marginTop: 8 }}>
               <div>
                 <label className="label">Insumo</label>
@@ -945,26 +1062,26 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
                 <input className="input" inputMode="decimal" placeholder="0" value={invMin} onChange={e => setInvMin(e.target.value.replace(/[^0-9.,]/g, ""))} />
               </div>
             </div>
-            <div className="row" style={{ marginTop: 12 }}>
-              <button className="btn btn-primary" onClick={handleAddInventory}>Agregar insumo</button>
-            </div>
-          </div>
+            <HStack gap={2} style={{ marginTop: 12 }}>
+              <Button label="Agregar insumo" variant="primary" onClick={handleAddInventory} />
+            </HStack>
+          </Card>
           {inventory.some(i => i.qty <= i.minStock) && (
-            <div className="card" style={{ borderColor: "var(--color-danger)" }}>
-              <h3 className="title" style={{ fontSize: "1.05rem", color: "var(--color-danger)" }}>Stock bajo</h3>
-              <p className="subtitle">Los siguientes insumos están en o por debajo del mínimo.</p>
+            <Card padding={3} style={{ borderColor: "var(--color-danger)" }}>
+              <Text type="body" weight="semibold" style={{ color: "var(--color-danger)" }}>Stock bajo</Text>
+              <Text type="supporting" color="secondary">Los siguientes insumos están en o por debajo del mínimo.</Text>
               <ul style={{ margin: "8px 0 0", paddingLeft: 18 }}>
                 {inventory.filter(i => i.qty <= i.minStock).map(i => (
                   <li key={i.id}>{i.name}: {i.qty} {i.unit} (mínimo {i.minStock})</li>
                 ))}
               </ul>
-            </div>
+            </Card>
           )}
-          <div className="card">
-            <h3 className="title" style={{ fontSize: "1.05rem" }}>Lista sugerida de compra</h3>
-            <p className="subtitle">Insumos a reponer para volver al stock mínimo.</p>
+          <Card padding={3}>
+            <Text type="body" weight="semibold">Lista sugerida de compra</Text>
+            <Text type="supporting" color="secondary">Insumos a reponer para volver al stock mínimo.</Text>
             {inventory.filter(i => i.qty <= i.minStock).length === 0 ? (
-              <p className="muted" style={{ margin: 0 }}>Sin sugerencias de compra.</p>
+              <Text type="supporting" color="secondary" style={{ margin: 0 }}>Sin sugerencias de compra.</Text>
             ) : (
               <div className="table-wrap" style={{ marginTop: 8 }}>
                 <table className="table">
@@ -982,9 +1099,9 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
                 </table>
               </div>
             )}
-          </div>
-          <div className="card">
-            <h3 className="title" style={{ fontSize: "1.05rem" }}>Existencias ({inventory.length})</h3>
+          </Card>
+          <Card padding={3}>
+            <Text type="body" weight="semibold">Existencias ({inventory.length})</Text>
             <div className="table-wrap" style={{ marginTop: 10 }}>
               <table className="table">
                 <thead><tr><th>Insumo</th><th>Cantidad</th><th>Mínimo</th><th>Ajustar</th><th></th></tr></thead>
@@ -997,13 +1114,13 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
                         <td style={{ color: low ? "var(--color-danger)" : undefined, fontWeight: 600 }}>{item.qty} {item.unit}{low ? " (bajo)" : ""}</td>
                         <td>{item.minStock} {item.unit}</td>
                         <td>
-                          <span className="row" style={{ gap: 6 }}>
-                            <button className="btn btn-sm" onClick={() => adjustInventory(item.id, -1)}>−1</button>
-                            <button className="btn btn-sm" onClick={() => adjustInventory(item.id, 1)}>+1</button>
-                            <button className="btn btn-sm" onClick={() => adjustInventory(item.id, 10)}>+10</button>
-                          </span>
+                          <HStack gap={2} style={{ flexWrap: "wrap" }}>
+                            <Button label="−1" variant="secondary" size="sm" onClick={() => adjustInventory(item.id, -1)} />
+                            <Button label="+1" variant="secondary" size="sm" onClick={() => adjustInventory(item.id, 1)} />
+                            <Button label="+10" variant="secondary" size="sm" onClick={() => adjustInventory(item.id, 10)} />
+                          </HStack>
                         </td>
-                        <td><button className="btn btn-sm btn-danger" onClick={() => deleteInventory(item.id)}>Eliminar</button></td>
+                        <td><Button label="Eliminar" variant="destructive" size="sm" onClick={() => deleteInventory(item.id)} /></td>
                       </tr>
                     );
                   })}
@@ -1011,15 +1128,15 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
                 </tbody>
               </table>
             </div>
-          </div>
-        </div>
+          </Card>
+        </VStack>
       )}
 
       {tab === "Clientes" && (
-        <div className="col">
-          <div className="card">
-            <h2 className="title">Clientes</h2>
-            <p className="subtitle">Registra clientes para entregas a domicilio y seguimiento.</p>
+        <VStack gap={3}>
+          <Card padding={3}>
+            <Text type="body" weight="semibold">Clientes</Text>
+            <Text type="supporting" color="secondary">Registra clientes para entregas a domicilio y seguimiento.</Text>
             <div className="grid grid-2" style={{ marginTop: 8 }}>
               <div>
                 <label className="label">Nombre</label>
@@ -1038,13 +1155,13 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
                 <input className="input" placeholder="Notas" value={cliNotes} onChange={e => setCliNotes(e.target.value)} />
               </div>
             </div>
-            <div className="row" style={{ marginTop: 12 }}>
-              <button className="btn btn-primary" onClick={handleAddCustomer}>Agregar cliente</button>
-            </div>
-          </div>
-          <div className="card">
-            <h3 className="title" style={{ fontSize: "1.05rem" }}>Lista de clientes ({customers.length})</h3>
-            <div className="col" style={{ gap: 8, marginTop: 10 }}>
+            <HStack gap={2} style={{ marginTop: 12 }}>
+              <Button label="Agregar cliente" variant="primary" onClick={handleAddCustomer} />
+            </HStack>
+          </Card>
+          <Card padding={3}>
+            <Text type="body" weight="semibold">Lista de clientes ({customers.length})</Text>
+            <VStack gap={2} style={{ marginTop: 10 }}>
               {customers.map(c => (
                 <div key={c.id} className="card-flat" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                   <div>
@@ -1053,88 +1170,17 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
                     {c.address && <div className="muted" style={{ fontSize: "0.82rem" }}>{c.address}</div>}
                     {c.notes && <div className="muted" style={{ fontSize: "0.82rem" }}>{c.notes}</div>}
                   </div>
-                  <button className="btn btn-sm btn-danger" onClick={() => deleteCustomer(c.id)}>Eliminar</button>
+                  <Button label="Eliminar" variant="destructive" size="sm" onClick={() => deleteCustomer(c.id)} />
                 </div>
               ))}
               {customers.length === 0 && <div className="empty" style={{ padding: 20 }}>Sin clientes registrados</div>}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {tab === "Reportes" && (
-        <div className="col">
-          <div className="card">
-            <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
-              <div>
-                <h2 className="title">Reportes</h2>
-                <p className="subtitle" style={{ marginBottom: 0 }}>Ventas cobradas desde caja.</p>
-              </div>
-              <div className="row">
-                <button className={"nav-pill" + (reportRange === "today" ? " active" : "")} onClick={() => setReportRange("today")}>Hoy</button>
-                <button className={"nav-pill" + (reportRange === "all" ? " active" : "")} onClick={() => setReportRange("all")}>Todas</button>
-              </div>
-            </div>
-            <div className="grid grid-3" style={{ marginTop: 10 }}>
-              <div className="stat-card">
-                <div className="stat-label">Ventas</div>
-                <div className="stat-value">{reportSales.length}</div>
-              </div>
-              <div className="stat-card">
-                <div className="stat-label">Total vendido</div>
-                <div className="stat-value">${reportTotal.toFixed(2)}</div>
-              </div>
-              <div className="stat-card">
-                <div className="stat-label">Ticket promedio</div>
-                <div className="stat-value">${reportSales.length ? (reportTotal / reportSales.length).toFixed(2) : "0.00"}</div>
-              </div>
-            </div>
-          </div>
-          <div className="grid grid-2">
-            <div className="card">
-              <h3 className="title" style={{ fontSize: "1.05rem" }}>Por método de pago</h3>
-              <div className="col" style={{ gap: 8, marginTop: 8 }}>
-                {reportByPayment.map(([m, v]) => (
-                  <div key={m} className="row" style={{ justifyContent: "space-between" }}><span>{m}</span><strong>${v.toFixed(2)}</strong></div>
-                ))}
-                {reportByPayment.length === 0 && <p className="muted" style={{ margin: 0 }}>Sin ventas en este periodo</p>}
-              </div>
-            </div>
-            <div className="card">
-              <h3 className="title" style={{ fontSize: "1.05rem" }}>Productos más vendidos</h3>
-              <div className="col" style={{ gap: 8, marginTop: 8 }}>
-                {reportTopProducts.map(([name, d]) => (
-                  <div key={name} className="row" style={{ justifyContent: "space-between" }}><span>{name} x{d.qty}</span><strong>${d.total.toFixed(2)}</strong></div>
-                ))}
-                {reportTopProducts.length === 0 && <p className="muted" style={{ margin: 0 }}>Sin productos vendidos</p>}
-              </div>
-            </div>
-          </div>
-          <div className="card">
-            <h3 className="title" style={{ fontSize: "1.05rem" }}>Ventas recientes</h3>
-            <div className="col" style={{ gap: 8, marginTop: 10 }}>
-              {reportSales.map(s => (
-                <div key={s.saleId} className="card-flat" style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-                  <div>
-                    <strong>#{s.saleId.slice(0, 6)}</strong> · {s.tableName} · {s.items.map(i => `${i.name} x${i.qty}`).join(", ")}
-                    <div className="muted" style={{ fontSize: "0.8rem" }}>
-                      {fmtDate(s.createdAt)} · {s.paymentMethod}{s.paymentReference ? ` · Folio ${s.paymentReference}` : ""}
-                      {s.discountAmount > 0 ? ` · Descuento -$${s.discountAmount.toFixed(2)}` : ""}
-                      {s.tipAmount > 0 ? ` · Propina $${s.tipAmount.toFixed(2)}` : ""}
-                      {s.createdByName ? ` · ${s.createdByName}` : ""}
-                    </div>
-                  </div>
-                  <strong>${s.total.toFixed(2)}</strong>
-                </div>
-              ))}
-              {reportSales.length === 0 && <div className="empty" style={{ padding: 20 }}>Sin ventas registradas</div>}
-            </div>
-          </div>
-        </div>
+            </VStack>
+          </Card>
+        </VStack>
       )}
 
       {tab === "Ajustes" && (
-        <div className="col">
+        <VStack gap={3}>
           <div className="nav" style={{ marginBottom: 0 }}>
             {SETTINGS_TABS.map(st => (
               <button key={st.id} className={"nav-pill" + (settingsTab === st.id ? " active" : "")} onClick={() => setSettingsTab(st.id)}>
@@ -1143,110 +1189,142 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
             ))}
           </div>
 
-          {settingsTab === "usuario" && (
-            <div className="col">
-              <div className="card">
-                <h2 className="title">Usuario y contraseña</h2>
-                <p className="subtitle">Usuario actual: <strong>{user.username}</strong>. Para cambiar el usuario o la contraseña se solicita la clave maestra.</p>
-                <button className="btn btn-primary" onClick={() => askMaster("creds")}>Cambiar usuario o contraseña</button>
-              </div>
-              <div className="card">
-                <h2 className="title">Arma tu pasta</h2>
-                <p className="subtitle">Configura el precio base, ingredientes y opcionales con costo extra.</p>
-                <div className="row" style={{ marginTop: 8 }}>
-                  <button className="btn btn-primary" onClick={() => setPastaEditorOpen(true)}>Configurar pasta</button>
-                  <span className="muted">Precio base actual: ${pastaBasePrice.toFixed(2)}</span>
+          {settingsTab === "principal" && (
+            <VStack gap={3}>
+              <Card padding={3}>
+                <Text type="body" weight="semibold">Datos del negocio</Text>
+                <Text type="supporting" color="secondary">Nombre, dirección y WhatsApp del restaurante. Se muestran en la parte superior del programa.</Text>
+                <div className="grid grid-3" style={{ marginTop: 8 }}>
+                  <div>
+                    <label className="label">Nombre del negocio</label>
+                    <input className="input" placeholder="Ej. Restaurante Movil" value={bizName} onChange={e => setBizName(e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="label">Dirección</label>
+                    <input className="input" placeholder="Ej. Av. Principal 123" value={bizAddress} onChange={e => setBizAddress(e.target.value)} />
+                  </div>
+                  <div>
+                    <label className="label">WhatsApp</label>
+                    <input className="input" inputMode="tel" placeholder="Ej. 5512345678" value={bizWhatsapp} onChange={e => setBizWhatsapp(e.target.value)} />
+                  </div>
                 </div>
-              </div>
-            </div>
+                <HStack gap={2} style={{ marginTop: 12 }}>
+                  <Button label="Guardar datos del negocio" variant="primary" onClick={handleSaveBusiness} />
+                </HStack>
+              </Card>
+              <Card padding={3}>
+                <Text type="body" weight="semibold">Logo del negocio</Text>
+                <Text type="supporting" color="secondary">Sube el logo del restaurante. Reemplaza las iniciales en la parte superior del programa.</Text>
+                <HStack gap={2} style={{ marginTop: 8, flexWrap: "wrap", alignItems: "center" }}>
+                  <input type="file" accept="image/*" onChange={e => handleLogoFile(e.target.files?.[0] || null)} />
+                  {logo && <Button label="Quitar logo" variant="destructive" size="sm" onClick={handleRemoveLogo} />}
+                </HStack>
+                {logo && <img src={logo} alt="Logo" style={{ marginTop: 10, width: 64, height: 64, objectFit: "cover", borderRadius: 8 }} />}
+              </Card>
+              <Card padding={3}>
+                <Text type="body" weight="semibold">Usuario y contraseña</Text>
+                <Text type="supporting" color="secondary">Usuario actual: <strong>{user.username}</strong>. Para cambiar el usuario o la contraseña se solicita la clave maestra.</Text>
+                <HStack gap={2} style={{ marginTop: 8 }}>
+                  <Button label="Cambiar usuario o contraseña" variant="primary" onClick={() => askMaster("creds")} />
+                </HStack>
+              </Card>
+              <Card padding={3}>
+                <Text type="body" weight="semibold">Arma tu pasta</Text>
+                <Text type="supporting" color="secondary">Configura el precio base, ingredientes y opcionales con costo extra.</Text>
+                <HStack gap={2} style={{ marginTop: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <Button label="Configurar pasta" variant="primary" onClick={() => setPastaEditorOpen(true)} />
+                  <Text type="supporting" color="secondary">Precio base actual: ${pastaCfg.basePrice.toFixed(2)}</Text>
+                </HStack>
+              </Card>
+            </VStack>
           )}
 
           {settingsTab === "impresora" && (
-            <div className="col">
-              <div className="card">
-                <h2 className="title">Impresora térmica Bluetooth</h2>
-              <p className="subtitle">Compatible con impresoras térmicas ESC/POS Bluetooth clásico y Bluetooth LE de 58 mm y 80 mm. Si tu impresora no corta o no imprime el logo, apaga esa opción aquí.</p>
-              <div className="col" style={{ gap: 8, marginTop: 8 }}>
-                <div>
-                  <label className="label">Ancho de papel</label>
-                  <select className="select" value={printer.width} onChange={e => selectWidth(e.target.value as PaperWidth)}>
-                    <option value="58">58 mm (32 caracteres)</option>
-                    <option value="80">80 mm (48 caracteres)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="label">Impresora</label>
-                  <select className="select" value={printer.address} onChange={e => selectPrinter(e.target.value)}>
-                    <option value="">{availablePrinters.length ? "Selecciona una impresora" : "Sin impresoras emparejadas"}</option>
-                    {availablePrinters.map(d => <option key={d.address} value={d.address}>{d.name} ({d.address})</option>)}
-                  </select>
-                </div>
-                <div className="col" style={{ gap: 4 }}>
-                  <label className="row" style={{ gap: 8, cursor: "pointer", userSelect: "none" }}>
-                    <input type="checkbox" checked={printer.cut} onChange={e => setPrinterOption("cut", e.target.checked)} />
-                    <span>Cortar papel al terminar el ticket</span>
-                  </label>
-                  <label className="row" style={{ gap: 8, cursor: "pointer", userSelect: "none" }}>
-                    <input type="checkbox" checked={printer.logoEnabled} onChange={e => setPrinterOption("logoEnabled", e.target.checked)} />
-                    <span>Imprimir logo en los tickets</span>
-                  </label>
-                </div>
-                <div className="row">
-                  <button className="btn" disabled={printerBusy} onClick={refreshPrinters}>Buscar impresoras</button>
-                  <button className="btn" onClick={handleOpenBluetooth}>Emparejar en Bluetooth</button>
-                  <button className="btn btn-primary" disabled={printerBusy || !printer.address} onClick={handleTestPrint}>Imprimir ticket de prueba</button>
-                </div>
-                {printerMsg && <span className="muted">{printerMsg}</span>}
-                <p className="muted" style={{ fontSize: "0.78rem" }}>Empareja cualquier impresora térmica desde Android y luego búscala aquí. La app intenta automáticamente Bluetooth clásico (SPP) y Bluetooth LE.</p>
-              </div>
-            </div>
-            <div className="card">
-              <h2 className="title">Logo para tickets</h2>
-              <p className="subtitle">Se imprime en la parte superior de los tickets y comandas. Usa una imagen con fondo blanco o transparente.</p>
-              <div className="col" style={{ gap: 10, marginTop: 8 }}>
-                {logo && <img src={logo} alt="Logo" style={{ maxWidth: 220, maxHeight: 140, objectFit: "contain", background: "#fff", padding: 8, borderRadius: 10, border: "1px solid var(--color-border)" }} />}
-                <div className="row">
-                  <label className="btn btn-primary" style={{ cursor: "pointer" }}>
-                    Seleccionar imagen
-                    <input type="file" accept="image/*" style={{ display: "none" }} onChange={e => { void handleLogoFile(e.target.files?.[0] || null); e.target.value = ""; }} />
-                  </label>
-                  {logo && <button className="btn" onClick={handleRemoveLogo}>Quitar logo</button>}
-                </div>
-              </div>
-            </div>
-          </div>
+            <VStack gap={3}>
+              <Card padding={3}>
+                <Text type="body" weight="semibold">Impresora térmica Bluetooth</Text>
+                <Text type="supporting" color="secondary">Compatible con impresoras térmicas ESC/POS Bluetooth clásico y Bluetooth LE de 58 mm y 80 mm. Si tu impresora no corta o no imprime el logo, apaga esa opción aquí.</Text>
+                <VStack gap={2} style={{ marginTop: 8 }}>
+                  <div>
+                    <label className="label">Ancho de papel</label>
+                    <select className="select" value={printer.width} onChange={e => selectWidth(e.target.value as PaperWidth)}>
+                      <option value="58">58 mm (32 caracteres)</option>
+                      <option value="80">80 mm (48 caracteres)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label">Impresora</label>
+                    <select className="select" value={printer.address} onChange={e => selectPrinter(e.target.value)}>
+                      <option value="">{availablePrinters.length ? "Selecciona una impresora" : "Sin impresoras emparejadas"}</option>
+                      {availablePrinters.map(d => <option key={d.address} value={d.address}>{d.name} ({d.address})</option>)}
+                    </select>
+                  </div>
+                  <VStack gap={1}>
+                    <label className="row" style={{ gap: 8, cursor: "pointer", userSelect: "none" }}>
+                      <input type="checkbox" checked={printer.cut} onChange={e => setPrinterOption("cut", e.target.checked)} />
+                      <span>Cortar papel al terminar el ticket</span>
+                    </label>
+                    <label className="row" style={{ gap: 8, cursor: "pointer", userSelect: "none" }}>
+                      <input type="checkbox" checked={printer.logoEnabled} onChange={e => setPrinterOption("logoEnabled", e.target.checked)} />
+                      <span>Imprimir logo en los tickets</span>
+                    </label>
+                  </VStack>
+                  <HStack gap={2} style={{ flexWrap: "wrap" }}>
+                    <Button label="Buscar impresoras" variant="secondary" isDisabled={printerBusy} onClick={refreshPrinters} />
+                    <Button label="Emparejar en Bluetooth" variant="secondary" onClick={handleOpenBluetooth} />
+                    <Button label="Imprimir ticket de prueba" variant="primary" isDisabled={printerBusy || !printer.address} onClick={handleTestPrint} />
+                  </HStack>
+                  {printerMsg && <Text type="supporting" color="secondary">{printerMsg}</Text>}
+                  <Text type="supporting" color="secondary" size="sm">Empareja cualquier impresora térmica desde Android y luego búscala aquí. La app intenta automáticamente Bluetooth clásico (SPP) y Bluetooth LE.</Text>
+                </VStack>
+              </Card>
+              <Card padding={3}>
+                <Text type="body" weight="semibold">Logo para tickets</Text>
+                <Text type="supporting" color="secondary">Se imprime en la parte superior de los tickets y comandas. Usa una imagen con fondo blanco o transparente.</Text>
+                <VStack gap={2} style={{ marginTop: 8 }}>
+                  {logo && <img src={logo} alt="Logo" style={{ maxWidth: 220, maxHeight: 140, objectFit: "contain", background: "#fff", padding: 8, borderRadius: 10, border: "1px solid var(--color-border)" }} />}
+                  <HStack gap={2} style={{ flexWrap: "wrap" }}>
+                    <label className="btn btn-primary" style={{ cursor: "pointer" }}>
+                      Seleccionar imagen
+                      <input type="file" accept="image/*" style={{ display: "none" }} onChange={e => { void handleLogoFile(e.target.files?.[0] || null); e.target.value = ""; }} />
+                    </label>
+                    {logo && <Button label="Quitar logo" variant="secondary" onClick={handleRemoveLogo} />}
+                  </HStack>
+                </VStack>
+              </Card>
+            </VStack>
           )}
 
           {settingsTab === "mesas" && (
-            <div className="card">
-              <h2 className="title">Mesas</h2>
-              <p className="subtitle">Agrega y numera las mesas. El mesero elige la mesa al levantar el pedido.</p>
-              <div className="col" style={{ gap: 8, marginTop: 8 }}>
+            <Card padding={3}>
+              <Text type="body" weight="semibold">Mesas</Text>
+              <Text type="supporting" color="secondary">Agrega y numera las mesas. El mesero elige la mesa al levantar el pedido.</Text>
+              <VStack gap={2} style={{ marginTop: 8 }}>
                 {tables.length === 0 ? (
-                  <p className="muted" style={{ margin: 0 }}>No hay mesas configuradas.</p>
+                  <Text type="supporting" color="secondary" style={{ margin: 0 }}>No hay mesas configuradas.</Text>
                 ) : (
-                  <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                  <HStack gap={2} style={{ flexWrap: "wrap" }}>
                     {tables.map(t => (
-                      <span key={t.id} className="badge" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                        {t.name}
-                        <button className="btn btn-ghost btn-sm" style={{ padding: "0 4px" }} aria-label={`Quitar ${t.name}`} onClick={() => handleRemoveTable(t)}>✕</button>
-                      </span>
+                      <HStack key={t.id} gap={1} vAlign="center">
+                        <Badge label={t.name} variant="neutral" />
+                        <Button label="✕" icon={<span>✕</span>} variant="ghost" size="sm" isIconOnly aria-label={`Quitar ${t.name}`} onClick={() => handleRemoveTable(t)} />
+                      </HStack>
                     ))}
-                  </div>
+                  </HStack>
                 )}
-                <div className="row">
+                <HStack gap={2} style={{ flexWrap: "wrap" }}>
                   <input className="input" placeholder="Número o nombre (ej. 2 o Terraza)" value={newTable} onChange={e => setNewTable(e.target.value)} onKeyDown={e => { if (e.key === "Enter") handleAddTable(); }} />
-                  <button className="btn btn-primary" onClick={handleAddTable}>Agregar mesa</button>
-                </div>
-              </div>
-            </div>
+                  <Button label="Agregar mesa" variant="primary" onClick={handleAddTable} />
+                </HStack>
+              </VStack>
+            </Card>
           )}
 
           {settingsTab === "propina" && (
-            <div className="card">
-              <h2 className="title">Propina por servicio</h2>
-              <p className="subtitle">Activa el cobro de propina y define el porcentaje que se puede cobrar por el servicio.</p>
-              <div className="col" style={{ gap: 12, marginTop: 8 }}>
+            <Card padding={3}>
+              <Text type="body" weight="semibold">Propina por servicio</Text>
+              <Text type="supporting" color="secondary">Activa el cobro de propina y define el porcentaje que se puede cobrar por el servicio.</Text>
+              <VStack gap={3} style={{ marginTop: 8 }}>
                 <label className="row" style={{ gap: 8, cursor: "pointer", userSelect: "none" }}>
                   <input type="checkbox" checked={tipCfg.enabled} onChange={e => setTipCfg(c => ({ ...c, enabled: e.target.checked }))} />
                   <span>Permitir cobrar propina por servicio</span>
@@ -1262,23 +1340,23 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
                     style={{ maxWidth: 180 }}
                   />
                 </div>
-                <div className="row">
-                  <button className="btn btn-primary" onClick={handleSaveTip}>Guardar propina</button>
-                  <span className="muted">Estado actual: {tipCfg.enabled ? `${tipCfg.percent}%` : "desactivada"}</span>
-                </div>
-              </div>
-            </div>
+                <HStack gap={2} style={{ alignItems: "center", flexWrap: "wrap" }}>
+                  <Button label="Guardar propina" variant="primary" onClick={handleSaveTip} />
+                  <Text type="supporting" color="secondary">Estado actual: {tipCfg.enabled ? `${tipCfg.percent}%` : "desactivada"}</Text>
+                </HStack>
+              </VStack>
+            </Card>
           )}
 
           {settingsTab === "respaldo" && (
-            <div className="col">
-              <div className="card">
-                <h2 className="title">Respaldo</h2>
-                <p className="subtitle">Respalda absolutamente todo: usuario y contraseña, menú, mesas, inventario, clientes, impresora, logo, propina y todos los ajustes.</p>
-                <div className="col" style={{ gap: 10, marginTop: 8 }}>
-                  <div className="row">
-                    <button className="btn btn-primary" onClick={handleBackupExport}>Guardar respaldo</button>
-                    <button className="btn" onClick={() => backupFileRef.current?.click()}>Restaurar respaldo</button>
+            <VStack gap={3}>
+              <Card padding={3}>
+                <Text type="body" weight="semibold">Respaldo</Text>
+                <Text type="supporting" color="secondary">Respalda absolutamente todo: usuario y contraseña, menú, mesas, inventario, clientes, impresora, logo, propina y todos los ajustes.</Text>
+                <VStack gap={2} style={{ marginTop: 8 }}>
+                  <HStack gap={2} style={{ flexWrap: "wrap" }}>
+                    <Button label="Guardar respaldo" variant="primary" onClick={handleBackupExport} />
+                    <Button label="Restaurar respaldo" variant="secondary" onClick={() => backupFileRef.current?.click()} />
                     <input
                       ref={backupFileRef}
                       type="file"
@@ -1286,29 +1364,108 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
                       style={{ display: "none" }}
                       onChange={e => { void handleBackupImport(e.target.files?.[0] || null); e.target.value = ""; }}
                     />
+                  </HStack>
+                  <Text type="supporting" color="secondary" size="sm">Al guardar, Android te preguntará dónde guardar el archivo. Al restaurar, se reemplazará la configuración actual.</Text>
+                  {backupMsg && <Text type="supporting" color="secondary">{backupMsg}</Text>}
+                </VStack>
+              </Card>
+              <Card padding={3}>
+                <Text type="body" weight="semibold">Datos demo</Text>
+                <Text type="supporting" color="secondary">Agrega productos, mesas, inventario y clientes de ejemplo. Requiere la clave maestra.</Text>
+                <HStack gap={2} style={{ marginTop: 8 }}>
+                  <Button label="Agregar datos demo" variant="primary" onClick={() => askMaster("demo")} />
+                </HStack>
+              </Card>
+              <Card padding={3}>
+                <Text type="body" weight="semibold">Restablecer datos</Text>
+                <Text type="supporting" color="secondary">Borra absolutamente todo, incluido usuario y contraseña, menú y cada ajuste. Deja la aplicación limpia para usar desde cero. Requiere la clave maestra.</Text>
+                <HStack gap={2} style={{ marginTop: 8 }}>
+                  <Button label="Restablecer todo" variant="destructive" onClick={() => askMaster("reset")} />
+                </HStack>
+              </Card>
+            </VStack>
+          )}
+
+          {settingsTab === "reportes" && (
+            <VStack gap={3}>
+              <Card padding={3}>
+                <HStack hAlign="between" vAlign="center" style={{ marginBottom: 8, flexWrap: "wrap" }}>
+                  <VStack gap={0}>
+                    <Text type="body" weight="semibold">Reportes</Text>
+                    <Text type="supporting" color="secondary" style={{ marginBottom: 0 }}>Ventas cobradas desde caja.</Text>
+                  </VStack>
+                  <HStack gap={2}>
+                    <button className={"nav-pill" + (reportRange === "today" ? " active" : "")} onClick={() => setReportRange("today")}>Hoy</button>
+                    <button className={"nav-pill" + (reportRange === "all" ? " active" : "")} onClick={() => setReportRange("all")}>Todas</button>
+                  </HStack>
+                </HStack>
+                <div className="grid grid-3" style={{ marginTop: 10 }}>
+                  <div className="stat-card">
+                    <div className="stat-label">Ventas</div>
+                    <div className="stat-value">{reportSales.length}</div>
                   </div>
-                  <p className="muted" style={{ fontSize: "0.82rem", margin: 0 }}>Al guardar, Android te preguntará dónde guardar el archivo. Al restaurar, se reemplazará la configuración actual.</p>
-                  {backupMsg && <span className="muted">{backupMsg}</span>}
+                  <div className="stat-card">
+                    <div className="stat-label">Total vendido</div>
+                    <div className="stat-value">${reportTotal.toFixed(2)}</div>
+                  </div>
+                  <div className="stat-card">
+                    <div className="stat-label">Ticket promedio</div>
+                    <div className="stat-value">${reportSales.length ? (reportTotal / reportSales.length).toFixed(2) : "0.00"}</div>
+                  </div>
                 </div>
+              </Card>
+              <div className="grid grid-2">
+                <Card padding={3}>
+                  <Text type="body" weight="semibold" style={{ fontSize: "1.05rem" }}>Por método de pago</Text>
+                  <VStack gap={2} style={{ marginTop: 8 }}>
+                    {reportByPayment.map(([m, v]) => (
+                      <HStack key={m} hAlign="between" vAlign="center"><span>{m}</span><strong>${v.toFixed(2)}</strong></HStack>
+                    ))}
+                    {reportByPayment.length === 0 && <Text type="supporting" color="secondary" style={{ margin: 0 }}>Sin ventas en este periodo</Text>}
+                  </VStack>
+                </Card>
+                <Card padding={3}>
+                  <Text type="body" weight="semibold" style={{ fontSize: "1.05rem" }}>Productos más vendidos</Text>
+                  <VStack gap={2} style={{ marginTop: 8 }}>
+                    {reportTopProducts.map(([name, d]) => (
+                      <HStack key={name} hAlign="between" vAlign="center"><span>{name} x{d.qty}</span><strong>${d.total.toFixed(2)}</strong></HStack>
+                    ))}
+                    {reportTopProducts.length === 0 && <Text type="supporting" color="secondary" style={{ margin: 0 }}>Sin productos vendidos</Text>}
+                  </VStack>
+                </Card>
               </div>
-              <div className="card">
-                <h2 className="title">Datos demo</h2>
-                <p className="subtitle">Agrega productos, mesas, inventario y clientes de ejemplo. Requiere la clave maestra.</p>
-                <button className="btn btn-primary" onClick={() => askMaster("demo")}>Agregar datos demo</button>
-              </div>
-              <div className="card">
-                <h2 className="title">Restablecer datos</h2>
-                <p className="subtitle">Borra absolutamente todo, incluido usuario y contraseña, menú y cada ajuste. Deja la aplicación limpia para usar desde cero. Requiere la clave maestra.</p>
-                <button className="btn btn-danger" onClick={() => askMaster("reset")}>Restablecer todo</button>
-              </div>
-            </div>
+              <Card padding={3}>
+                <Text type="body" weight="semibold" style={{ fontSize: "1.05rem" }}>Ventas recientes</Text>
+                <VStack gap={2} style={{ marginTop: 10 }}>
+                  {reportSales.map(s => (
+                    <div key={s.saleId} className="card-flat" style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                      <div>
+                        <strong>#{s.saleId.slice(0, 6)}</strong> · {s.tableName} · {s.items.map(i => `${i.name} x${i.qty}`).join(", ")}
+                        <div className="muted" style={{ fontSize: "0.8rem" }}>
+                          {fmtDate(s.createdAt)} · {s.paymentMethod}{s.paymentReference ? ` · Folio ${s.paymentReference}` : ""}
+                          {s.discountAmount > 0 ? ` · Descuento -$${s.discountAmount.toFixed(2)}` : ""}
+                          {s.tipAmount > 0 ? ` · Propina $${s.tipAmount.toFixed(2)}` : ""}
+                          {s.createdByName ? ` · ${s.createdByName}` : ""}
+                        </div>
+                      </div>
+                      <strong>${s.total.toFixed(2)}</strong>
+                    </div>
+                  ))}
+                  {reportSales.length === 0 && <div className="empty" style={{ padding: 20 }}>Sin ventas registradas</div>}
+                </VStack>
+              </Card>
+            </VStack>
           )}
 
           {settingsTab === "acerca" && (
-            <div className="card" style={{ textAlign: "center", padding: "36px 20px" }}>
-              <div className="auth-logo" style={{ margin: "0 auto 16px" }}>RM</div>
-              <h2 className="title" style={{ fontSize: "1.5rem" }}>Restaurant Movil</h2>
-              <p className="subtitle" style={{ marginBottom: 22 }}>Sistema de gestión para restaurantes</p>
+            <Card padding={3} style={{ textAlign: "center", padding: "36px 20px" }}>
+              {logo ? (
+                <img src={logo} alt="Logo" style={{ margin: "0 auto 16px", width: 72, height: 72, objectFit: "cover", borderRadius: 12 }} />
+              ) : (
+                <div className="auth-logo" style={{ margin: "0 auto 16px" }}>{(bizName.trim() || "Restaurant Movil") === "Restaurant Movil" ? "RM" : (bizName.trim() || "Restaurant Movil").slice(0, 2).toUpperCase()}</div>
+              )}
+              <Text type="body" weight="semibold" style={{ fontSize: "1.5rem" }}>{bizName.trim() || "Restaurant Movil"}</Text>
+              <Text type="supporting" color="secondary" style={{ marginBottom: 22 }}>Sistema de gestión para restaurantes</Text>
               <div className="card-flat" style={{ maxWidth: 520, margin: "0 auto", textAlign: "center" }}>
                 <p style={{ margin: "0 0 10px", fontWeight: 700 }}>Software Desarrollado Por Nathanael Pacheco</p>
                 <p style={{ margin: "0 0 12px" }}>
@@ -1316,10 +1473,10 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
                 </p>
                 <p className="muted" style={{ margin: 0 }}>Para Soporte Técnico o Creación de Aplicaciones a Tu Medida</p>
               </div>
-              <p className="muted" style={{ marginTop: 22, fontSize: "0.8rem" }}>Versión 1.0.8</p>
-            </div>
+              <Text type="supporting" color="secondary" size="sm" style={{ marginTop: 22 }}>Versión 1.0.8</Text>
+            </Card>
           )}
-        </div>
+        </VStack>
       )}
 
       <PastaDialog open={pastaOpen} onClose={() => setPastaOpen(false)} onConfirm={addPasta} cfg={pastaCfg} />
@@ -1337,12 +1494,12 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
       {credOpen && (
         <div className="modal-backdrop show" onClick={() => { setCredOpen(false); setCredKey(""); }}>
           <div className="modal" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
-            <div className="row" style={{ justifyContent: "space-between", marginBottom: 8 }}>
-              <h2 className="title" style={{ fontSize: "1.15rem", margin: 0 }}>Cambiar usuario y contraseña</h2>
-              <button className="btn btn-ghost btn-sm" onClick={() => { setCredOpen(false); setCredKey(""); }} aria-label="Cerrar">✕</button>
-            </div>
-            <p className="subtitle">Usuario actual: <strong>{user.username}</strong></p>
-            <div className="col" style={{ gap: 10 }}>
+            <HStack hAlign="between" vAlign="center" style={{ marginBottom: 8 }}>
+              <Text type="body" weight="semibold" style={{ fontSize: "1.15rem", margin: 0 }}>Cambiar usuario y contraseña</Text>
+              <Button label="✕" variant="ghost" size="sm" onClick={() => { setCredOpen(false); setCredKey(""); }} aria-label="Cerrar" />
+            </HStack>
+            <Text type="supporting" color="secondary">Usuario actual: <strong>{user.username}</strong></Text>
+            <VStack gap={2} style={{ marginTop: 8 }}>
               <div>
                 <label className="label">Nuevo usuario</label>
                 <input className="input" value={newUsername} onChange={e => setNewUsername(e.target.value)} autoComplete="username" />
@@ -1355,11 +1512,11 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
                 <label className="label">Confirmar nueva contraseña</label>
                 <input className="input" type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} autoComplete="new-password" />
               </div>
-              <div className="row" style={{ justifyContent: "flex-end", marginTop: 8 }}>
-                <button className="btn" onClick={() => { setCredOpen(false); setCredKey(""); }}>Cancelar</button>
-                <button className="btn btn-primary" disabled={credBusy} onClick={handleChangeCredentials}>{credBusy ? "Guardando..." : "Guardar cambios"}</button>
-              </div>
-            </div>
+              <HStack gap={2} style={{ justifyContent: "flex-end", marginTop: 8 }}>
+                <Button label="Cancelar" variant="secondary" onClick={() => { setCredOpen(false); setCredKey(""); }} />
+                <Button label={credBusy ? "Guardando..." : "Guardar cambios"} variant="primary" isDisabled={credBusy} onClick={handleChangeCredentials} />
+              </HStack>
+            </VStack>
           </div>
         </div>
       )}

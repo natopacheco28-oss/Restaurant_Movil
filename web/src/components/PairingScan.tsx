@@ -25,9 +25,11 @@ export function PairingScan({ user, onDone, onBack }: { user: User; onDone: (cfg
   const [statusMsg, setStatusMsg] = useState("");
   const [manualIp, setManualIp] = useState("");
   const [manualPort, setManualPort] = useState("8099");
+  const [deviceName, setDeviceName] = useState(user.username || role);
+  const [pending, setPending] = useState<{ ip: string; port: number; token?: string } | null>(null);
   const autoStarted = useRef(false);
 
-  const connectTo = async (ip: string, port: number, token?: string) => {
+  const connectTo = async (ip: string, port: number, token?: string, name?: string) => {
     setStatusMsg(`Conectando con CAJA en ${ip}:${port}...`);
     const reachable = await canReachHost(ip, port);
     if (!reachable) {
@@ -38,7 +40,7 @@ export function PairingScan({ user, onDone, onBack }: { user: User; onDone: (cfg
     const cfg: LanConfig = {
       role,
       deviceId: "dev-" + Math.random().toString(36).slice(2, 10) + "-" + Date.now().toString(36),
-      deviceName: user.username || role,
+      deviceName: (name && name.trim()) || user.username || role,
       hostIp: ip,
       port,
       pairingToken: token || undefined,
@@ -59,7 +61,8 @@ export function PairingScan({ user, onDone, onBack }: { user: User; onDone: (cfg
       return;
     }
     const port = data.port ? Number(data.port) : 8099;
-    await connectTo(ip, port, data.token);
+    setPending({ ip, port, token: data.token });
+    setDeviceName(user.username || role);
   };
 
   const isValidIp = (value: string) => {
@@ -81,7 +84,14 @@ export function PairingScan({ user, onDone, onBack }: { user: User; onDone: (cfg
       return;
     }
     setScanError("");
-    await connectTo(ip, port);
+    setPending({ ip, port });
+    setDeviceName(user.username || role);
+  };
+
+  const confirmConnect = async () => {
+    if (!pending) return;
+    await connectTo(pending.ip, pending.port, pending.token, deviceName);
+    setPending(null);
   };
 
   const startScan = async () => {
@@ -117,6 +127,29 @@ export function PairingScan({ user, onDone, onBack }: { user: User; onDone: (cfg
   }, []);
 
   useEffect(() => () => { stopQRScanner().catch(() => {}); }, []);
+
+  if (pending) {
+    return (
+      <div className="auth-shell">
+        <div className="auth-card" style={{ maxWidth: 480, textAlign: "center" }}>
+          <h1 className="auth-title">Nombre del dispositivo</h1>
+          <p className="auth-sub">¿Cómo se llama este dispositivo (mesero)? Se mostrará en las comandas.</p>
+          <div className="col" style={{ gap: 12, alignItems: "center", marginTop: 12 }}>
+            <input
+              className="input"
+              style={{ width: "100%", maxWidth: 320 }}
+              placeholder="Ej. Mesero Juan"
+              value={deviceName}
+              onChange={(e) => setDeviceName(e.target.value)}
+              autoFocus
+            />
+            <button className="btn btn-primary btn-lg" onClick={confirmConnect}>Continuar</button>
+            <button className="btn btn-ghost" onClick={() => { setPending(null); setStatusMsg(""); }}>Volver</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="auth-shell">
