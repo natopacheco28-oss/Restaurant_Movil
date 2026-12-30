@@ -726,6 +726,21 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
     () => orders.filter(o => !isTableOrder(o) && !o.charged).sort((a, b) => b.createdAt - a.createdAt),
     [orders],
   );
+  // Para cuentas de mesa cerradas, solo se cobra la cuenta completa de la mesa (unificada),
+  // no comanda por comanda. Se muestra un solo botón "Cobrar" por mesa.
+  const closedTableRep = useMemo(() => {
+    const seen = new Set<string>();
+    const reps = new Set<string>();
+    const sorted = [...orders].sort((a, b) => b.createdAt - a.createdAt);
+    for (const o of sorted) {
+      if (!isTableOrder(o) || !o.accountClosed || o.charged || o.status === "CANCELADO") continue;
+      const key = o.tableId || o.tableName;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      reps.add(o.orderId);
+    }
+    return reps;
+  }, [orders]);
 
   const bottomNav = (
     <nav className="bottom-nav" aria-label="Secciones principales">
@@ -1019,8 +1034,11 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
                         if (window.confirm(`¿Cancelar la comanda #${o.orderId.slice(0, 6)}?`)) updateStatus(o.orderId, "CANCELADO");
                       }} />
                     )}
-                    {isTableOrder(o) && o.accountClosed && !o.charged && o.status !== "CANCELADO" && (
-                      <Button label="Cobrar" variant="primary" size="sm" onClick={() => openCharge([o], "Cobrar comanda")} />
+                    {isTableOrder(o) && o.accountClosed && !o.charged && o.status !== "CANCELADO" && closedTableRep.has(o.orderId) && (
+                      <Button label="Cobrar" variant="primary" size="sm" onClick={() => {
+                        const tableOrders = orders.filter(x => isTableOrder(x) && (x.tableId || x.tableName) === (o.tableId || o.tableName) && x.accountClosed && !x.charged && x.status !== "CANCELADO");
+                        openCharge(tableOrders.length ? tableOrders : [o], `Cobrar ${o.tableName}`);
+                      }} />
                     )}
                     {isTableOrder(o) && !o.accountClosed && (
                       <Text type="supporting" color="secondary" size="sm">El mesero debe cerrar la cuenta</Text>
