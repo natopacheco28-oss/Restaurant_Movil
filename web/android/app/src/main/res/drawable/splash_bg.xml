@@ -1,7 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Native splash shown while React starts. Full-screen high-res logo. -->
+<!-- Native splash bridge shown while React starts. Matches the web splash colors. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
-        <bitmap android:src="@drawable/splash_hd" android:gravity="fill" />
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="linear"
+                android:angle="135"
+                android:startColor="#0b1020"
+                android:centerColor="#111a33"
+                android:endColor="#1b2a55" />
+        </shape>
+    </item>
+    <item>
+        <bitmap android:src="@mipmap/ic_launcher_foreground" android:gravity="center" />
     </item>
 </layer-list>
