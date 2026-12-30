@@ -303,16 +303,41 @@ class LanHttpServer(port: Int, private val token: String?) : NanoWSD("0.0.0.0", 
                 val parsed = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
                 val closedAt = parsed.optLong("closedAt", System.currentTimeMillis())
                 val orderIds = JSONArray()
+                val removedOrderIds = JSONArray()
+                var mergedOrder: JSONObject? = null
                 synchronized(lock) {
-                    for ((id, o) in orders) {
-                        if (o.optString("tableId") == tableId) {
+                    val tableOrders = orders.values.filter { it.optString("tableId") == tableId }.sortedBy { it.optLong("createdAt") }
+                    if (tableOrders.size <= 1) {
+                        for (o in tableOrders) {
                             o.put("accountClosed", true)
                             o.put("accountClosedAt", closedAt)
-                            orderIds.put(id)
+                            orderIds.put(o.optString("orderId"))
                         }
+                        mergedOrder = tableOrders.firstOrNull()
+                    } else {
+                        val rep = tableOrders.first()
+                        val mergedItems = JSONArray()
+                        for (o in tableOrders) {
+                            val its = o.optJSONArray("items")
+                            if (its != null) for (i in 0 until its.length()) mergedItems.put(its.get(i))
+                        }
+                        rep.put("items", mergedItems)
+                        rep.put("accountClosed", true)
+                        rep.put("accountClosedAt", closedAt)
+                        rep.put("status", tableOrders.last().optString("status"))
+                        rep.put("updatedAt", closedAt)
+                        for (o in tableOrders.drop(1)) {
+                            orders.remove(o.optString("orderId"))
+                            removedOrderIds.put(o.optString("orderId"))
+                        }
+                        orderIds.put(rep.optString("orderId"))
+                        mergedOrder = rep
                     }
                 }
                 val evt = JSONObject().put("tableId", tableId).put("orderIds", orderIds).put("closedAt", closedAt)
+                    .put("removedOrderIds", removedOrderIds)
+                if (mergedOrder != null) evt.put("mergedOrder", mergedOrder)
+                if (mergedOrder != null) evt.put("mergedOrderId", mergedOrder!!.optString("orderId"))
                 LanServerService.onAccountClosed?.invoke(evt)
                 broadcast("TABLE_ACCOUNT_CLOSED", evt)
                 newFixedLengthResponse(Response.Status.OK, "application/json", JSONObject().put("ok", true).put("orderIds", orderIds).toString())

@@ -130,15 +130,32 @@ const server = http.createServer(async (req, res) => {
     const tableId = decodeURIComponent(path.slice('/tables/'.length, -'/close-account'.length)).replace(/^\/+|\/+$/g, '');
     const body = await readBody(req);
     const closedAt = typeof body.closedAt === 'number' ? body.closedAt : Date.now();
+    const tableOrders = [...orders.values()].filter(o => o && o.tableId === tableId).sort((a,b) => (a.createdAt||0)-(b.createdAt||0));
     const orderIds = [];
-    for (const [id, o] of orders) {
-      if (o && o.tableId === tableId) {
+    const removedOrderIds = [];
+    let mergedOrder = null;
+    if (tableOrders.length <= 1) {
+      for (const o of tableOrders) {
         o.accountClosed = true;
         o.accountClosedAt = closedAt;
-        orderIds.push(id);
+        orderIds.push(o.orderId);
       }
+      mergedOrder = tableOrders[0] || null;
+    } else {
+      const rep = tableOrders[0];
+      rep.items = tableOrders.flatMap(o => o.items || []);
+      rep.accountClosed = true;
+      rep.accountClosedAt = closedAt;
+      rep.status = tableOrders[tableOrders.length-1].status;
+      rep.updatedAt = closedAt;
+      for (const o of tableOrders.slice(1)) {
+        orders.delete(o.orderId);
+        removedOrderIds.push(o.orderId);
+      }
+      orderIds.push(rep.orderId);
+      mergedOrder = rep;
     }
-    broadcast('TABLE_ACCOUNT_CLOSED', { tableId, orderIds, closedAt });
+    broadcast('TABLE_ACCOUNT_CLOSED', { tableId, orderIds, closedAt, removedOrderIds, mergedOrder });
     return sendJson(res, 200, { ok: true, orderIds });
   }
   if (path === '/pay' && method === 'POST') {

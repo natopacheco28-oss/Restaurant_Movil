@@ -81,7 +81,7 @@ export type LanEvent =
   | { eventId: string; type: 'ORDER_CREATED'; payload: LanOrder }
   | { eventId: string; type: 'KDS_STATUS_CHANGED'; payload: { orderId: string; status: KdsStatus; updatedAt: number } }
   | { eventId: string; type: 'TABLE_CLOSED'; payload: { tableId: string; closedAt: number } }
-  | { eventId: string; type: 'TABLE_ACCOUNT_CLOSED'; payload: { tableId: string; orderIds: string[]; closedAt: number } }
+  | { eventId: string; type: 'TABLE_ACCOUNT_CLOSED'; payload: { tableId: string; orderIds: string[]; closedAt: number; mergedOrderId?: string; removedOrderIds?: string[]; mergedOrder?: LanOrder } }
   | { eventId: string; type: 'SALE_CREATED'; payload: { sale: Sale; orderIds: string[] } }
   | { eventId: string; type: 'CATALOG_UPDATED'; payload: CatalogPayload };
 

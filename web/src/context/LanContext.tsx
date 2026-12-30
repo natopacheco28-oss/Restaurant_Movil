@@ -76,7 +76,17 @@ export function LanProvider({ config, onResetRole, onConfigUpdate, children }: {
       setOrders(prev => prev.map(o => o.orderId === ev.payload.orderId ? { ...o, status: ev.payload.status, updatedAt: ev.payload.updatedAt } : o));
     } else if (ev.type === "TABLE_ACCOUNT_CLOSED") {
       const ids = new Set(ev.payload.orderIds || []);
-      setOrders(prev => prev.map(o => (ids.has(o.orderId) || o.tableId === ev.payload.tableId) ? { ...o, accountClosed: true, accountClosedAt: ev.payload.closedAt } : o));
+      const removed = new Set(ev.payload.removedOrderIds || []);
+      const merged = ev.payload.mergedOrder;
+      setOrders(prev => {
+        let next = prev.filter(o => !removed.has(o.orderId));
+        if (merged) {
+          const idx = next.findIndex(o => o.orderId === merged.orderId);
+          if (idx >= 0) next[idx] = { ...next[idx], ...merged };
+          else next = [...next, merged];
+        }
+        return next.map(o => (ids.has(o.orderId) || o.tableId === ev.payload.tableId) ? { ...o, accountClosed: true, accountClosedAt: ev.payload.closedAt } : o);
+      });
     } else if (ev.type === "SALE_CREATED") {
       const ids = new Set(ev.payload.orderIds || []);
       const chargedAt = ev.payload.sale?.createdAt || Date.now();
@@ -253,10 +263,29 @@ export function LanProvider({ config, onResetRole, onConfigUpdate, children }: {
   }, [isCaja, config.port]);
 
   // Waiter sends a table account to the cashier for payment (orders stay open until paid).
+  // At close time all comandas of the table are merged into a single comanda.
   const closeTableAccount = useCallback((tableId: string) => {
     const closedAt = Date.now();
-    const orderIds = orders.filter(o => o.tableId === tableId).map(o => o.orderId);
-    setOrders(prev => prev.map(o => o.tableId === tableId ? { ...o, accountClosed: true, accountClosedAt: closedAt } : o));
+    const tableOrders = orders.filter(o => o.tableId === tableId);
+    const orderIds = tableOrders.map(o => o.orderId);
+    setOrders(prev => {
+      const tos = prev.filter(o => o.tableId === tableId);
+      if (tos.length <= 1) {
+        return prev.map(o => o.tableId === tableId ? { ...o, accountClosed: true, accountClosedAt: closedAt } : o);
+      }
+      const sorted = [...tos].sort((a, b) => a.createdAt - b.createdAt);
+      const rep = sorted[0];
+      const merged: LanOrder = {
+        ...rep,
+        items: tos.flatMap(o => o.items),
+        accountClosed: true,
+        accountClosedAt: closedAt,
+        status: sorted[sorted.length - 1].status,
+        updatedAt: closedAt,
+      };
+      const removedIds = new Set(tos.slice(1).map(o => o.orderId));
+      return prev.filter(o => !removedIds.has(o.orderId)).map(o => o.orderId === rep.orderId ? merged : o);
+    });
     if (isCaja) {
       fetch(`http://127.0.0.1:${config.port}/tables/${tableId}/close-account`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ closedAt, orderIds }) }).catch(() => {});
     } else {
