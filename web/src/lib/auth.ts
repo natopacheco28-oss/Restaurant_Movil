@@ -86,7 +86,7 @@ export function getUsers(): User[] { return loadUsers(); }
 
 export async function ensureDefaultUser() {
   // Remove the legacy built-in "admin" account if present.
-  let list = loadUsers().filter(u => u.username !== "admin");
+  let list = loadUsers().filter(u => u.username.toLowerCase() !== "admin");
   // Only create the default account when there are no users yet,
   // so a username changed from Settings is not overwritten.
   if (list.length === 0) {
@@ -100,7 +100,7 @@ export async function ensureDefaultUser() {
 
 export async function login(username: string, password: string): Promise<User | null> {
   await ensureDefaultUser();
-  const u = loadUsers().find(x => x.username === username && x.active);
+  const u = loadUsers().find(x => x.username.toLowerCase() === username.trim().toLowerCase() && x.active);
   if (!u) return null;
   const ok = await verifyPassword(password, u.passwordHash);
   if (!ok) return null;
@@ -116,7 +116,7 @@ export function getSession(): User | null {
     const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const u = JSON.parse(raw) as User;
-    if (u?.username === "admin") { localStorage.removeItem(SESSION_KEY); return null; }
+    if (u?.username?.toLowerCase() === "admin") { localStorage.removeItem(SESSION_KEY); return null; }
     return u;
   } catch { return null; }
 }
@@ -124,7 +124,7 @@ export function getSession(): User | null {
 export async function addUser(username: string, password: string, role: Role) {
   await ensureDefaultUser();
   const list = loadUsers();
-  if (list.some(x => x.username === username)) throw new Error("Usuario ya existe");
+  if (list.some(x => x.username.toLowerCase() === username.trim().toLowerCase())) throw new Error("Usuario ya existe");
   const passwordHash = await hashPassword(password);
   list.push({ username, passwordHash, role, active: true });
   saveUsers(list);
@@ -133,7 +133,7 @@ export async function addUser(username: string, password: string, role: Role) {
 export async function resetPassword(username: string, newPassword: string, masterKey: string): Promise<boolean> {
   if (!(await verifyMasterKey(masterKey))) return false;
   const list = loadUsers();
-  const idx = list.findIndex(x => x.username === username);
+  const idx = list.findIndex(x => x.username.toLowerCase() === username.trim().toLowerCase());
   if (idx < 0) return false;
   list[idx].passwordHash = await hashPassword(newPassword);
   saveUsers(list);
@@ -142,7 +142,7 @@ export async function resetPassword(username: string, newPassword: string, maste
 
 export async function changePassword(username: string, oldPass: string, newPass: string): Promise<boolean> {
   const list = loadUsers();
-  const idx = list.findIndex(x => x.username === username);
+  const idx = list.findIndex(x => x.username.toLowerCase() === username.trim().toLowerCase());
   if (idx < 0) return false;
   const ok = await verifyPassword(oldPass, list[idx].passwordHash);
   if (!ok) return false;
@@ -164,9 +164,9 @@ export async function changeCredentials(currentUsername: string, newUsername: st
   if (name.length < 2) return { ok: false, error: "El usuario debe tener al menos 2 caracteres." };
   if (newPassword.length < 4) return { ok: false, error: "La contraseña debe tener al menos 4 caracteres." };
   const list = loadUsers();
-  const idx = list.findIndex(x => x.username === currentUsername);
+  const idx = list.findIndex(x => x.username.toLowerCase() === currentUsername.trim().toLowerCase());
   if (idx < 0) return { ok: false, error: "No se encontró el usuario actual." };
-  if (name !== currentUsername && list.some(x => x.username === name)) return { ok: false, error: "Ese usuario ya existe." };
+  if (name.toLowerCase() !== currentUsername.trim().toLowerCase() && list.some(x => x.username.toLowerCase() === name.toLowerCase())) return { ok: false, error: "Ese usuario ya existe." };
   list[idx] = { ...list[idx], username: name, passwordHash: await hashPassword(newPassword), active: true };
   saveUsers(list);
   const sessionUser: User = { username: name, passwordHash: "", role: list[idx].role, active: true };
