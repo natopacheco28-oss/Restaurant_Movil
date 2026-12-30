@@ -121,7 +121,10 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   return (
     <div style={{
       minHeight: "100vh",
-      background: "linear-gradient(135deg, #1e1b4b 0%, #312e81 35%, #5b21b6 65%, #7c3aed 100%)",
+      backgroundImage: "url('/login-bg.jpg')",
+      backgroundSize: "cover",
+      backgroundPosition: "center",
+      backgroundRepeat: "no-repeat",
       position: "relative",
       overflow: "hidden",
       display: "flex",
@@ -129,10 +132,8 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
       justifyContent: "center",
       padding: 16,
     }}>
-      {/* decorative blobs */}
-      <div style={{ position: "absolute", top: -80, left: -80, width: 260, height: 260, borderRadius: "50%", background: "radial-gradient(circle, rgba(249,115,22,0.45), transparent 70%)", filter: "blur(20px)" }} />
-      <div style={{ position: "absolute", bottom: -100, right: -60, width: 320, height: 320, borderRadius: "50%", background: "radial-gradient(circle, rgba(124,58,237,0.5), transparent 70%)", filter: "blur(24px)" }} />
-      <div style={{ position: "absolute", top: "40%", right: "10%", width: 160, height: 160, borderRadius: "50%", background: "radial-gradient(circle, rgba(255,255,255,0.08), transparent 70%)" }} />
+      {/* dark overlay for contrast */}
+      <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(15,12,40,0.55) 0%, rgba(15,12,40,0.7) 100%)", backdropFilter: "blur(2px)" }} />
 
       <VStack gap={4} style={{ width: "100%", maxWidth: 440, position: "relative", zIndex: 1 }}>
         <VStack gap={2} hAlign="center">
@@ -141,7 +142,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
           <Text type="body" weight="semibold" style={{ color: "rgba(255,255,255,0.85)" }}>Móvil · Acceso al sistema</Text>
         </VStack>
 
-        <Card padding={4} style={{ width: "100%", background: "rgba(255,255,255,0.92)", backdropFilter: "blur(12px)", borderRadius: 18, boxShadow: "0 20px 60px rgba(0,0,0,0.35)" }}>
+        <Card padding={4} style={{ width: "100%", background: "rgba(255,255,255,0.94)", backdropFilter: "blur(10px)", borderRadius: 20, boxShadow: "0 24px 64px rgba(0,0,0,0.4)", border: "1px solid rgba(255,255,255,0.35)" }}>
           <VStack gap={3}>
             {mode === "login" && (
               <VStack gap={3} as="form" onSubmit={handleLogin as any}>
