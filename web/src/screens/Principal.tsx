@@ -158,6 +158,29 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
 
   const [customers, setCustomers] = useState<Customer[]>(() => loadCustomers());
 
+  const [customerSuggestionsOpen, setCustomerSuggestionsOpen] = useState(false);
+  const customerSuggestions = useMemo(() => {
+    if (!customerName.trim()) return [];
+    const q = customerName.trim().toLowerCase();
+    return customers.filter(c => c.name.toLowerCase().includes(q) || (c.phone || "").toLowerCase().includes(q)).slice(0, 6);
+  }, [customerName, customers]);
+
+  // Estado para el gestor de pedidos a domicilio (pestaña "A domicilio")
+  const [domCart, setDomCart] = useState<CartItem[]>([]);
+  const [domCustomerName, setDomCustomerName] = useState("");
+  const [domCustomerPhone, setDomCustomerPhone] = useState("");
+  const [domCustomerAddress, setDomCustomerAddress] = useState("");
+  const [domRepartidor, setDomRepartidor] = useState("");
+  const [domCost, setDomCost] = useState("");
+  const [domProduct, setDomProduct] = useState("");
+  const [domQty, setDomQty] = useState("1");
+  const [domSuggestionsOpen, setDomSuggestionsOpen] = useState(false);
+  const domSuggestions = useMemo(() => {
+    if (!domCustomerName.trim()) return [];
+    const q = domCustomerName.trim().toLowerCase();
+    return customers.filter(c => c.name.toLowerCase().includes(q) || (c.phone || "").toLowerCase().includes(q)).slice(0, 6);
+  }, [domCustomerName, customers]);
+
   const [deliveryMeta, setDeliveryMeta] = useState<Record<string, { repartidor: string; cost: string }>>(() => {
     try {
       const raw = localStorage.getItem("rp_delivery_meta");
@@ -276,6 +299,83 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
     setCustomerPhone("");
     setCustomerAddress("");
     if (serviceType !== "MESA") setChargeTarget({ orders: [o], title: "Cobrar comanda" });
+  };
+
+  const addDomProduct = () => {
+    const p = products.find(x => x.name === domProduct);
+    if (!p) { show("Selecciona un producto"); return; }
+    const qty = Math.max(1, Number(domQty.replace(",", ".")) || 1);
+    setDomCart(c => [...c, { name: p.name, price: priceOf(p), qty }]);
+    setDomProduct("");
+    setDomQty("1");
+  };
+  const removeDom = (i: number) => setDomCart(c => c.filter((_, idx) => idx !== i));
+  const domTotal = domCart.reduce((s, p) => s + p.price * p.qty, 0);
+
+  const createDeliveryOrder = () => {
+    if (domCart.length === 0) { show("Agrega productos al pedido"); return; }
+    if (!domCustomerName.trim()) { show("Ingresa el nombre del cliente"); return; }
+    if (!domCustomerAddress.trim()) { show("Ingresa la dirección de entrega"); return; }
+    // Registrar cliente si no existe
+    const exists = customers.find(c => c.name.toLowerCase() === domCustomerName.trim().toLowerCase() || (domCustomerPhone.trim() && c.phone === domCustomerPhone.trim()));
+    if (!exists) {
+      const next = [...customers, newCustomer(domCustomerName, domCustomerPhone, domCustomerAddress, "")];
+      saveCustomers(next);
+      setCustomers(next);
+    }
+    const o: LanOrder = {
+      orderId: crypto.randomUUID(),
+      tableId: "",
+      tableName: "A domicilio",
+      serviceType: "DOMICILIO",
+      customerName: domCustomerName.trim(),
+      customerPhone: domCustomerPhone.trim() || undefined,
+      customerAddress: domCustomerAddress.trim(),
+      createdByDeviceId: "caja",
+      createdByName: user.username,
+      items: domCart.map((c, i) => ({
+        itemId: String(i),
+        productId: c.name,
+        name: c.name,
+        qty: c.qty,
+        unitPrice: c.price,
+        station: "cocina",
+        notes: c.note,
+        modifiers: c.modifiers ? c.modifiers.reduce((acc, m) => { (acc[m.group] = acc[m.group] || []).push(m.option); return acc; }, {} as Record<string, string[]>) : undefined,
+      })),
+      status: "PENDIENTE",
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    createOrder(o);
+    {
+      const currentInv = loadInventory();
+      let nextInv = [...currentInv];
+      let changed = false;
+      for (const c of domCart) {
+        const prod = products.find(p => p.name === c.name);
+        if (!prod?.recipe) continue;
+        for (const r of prod.recipe) {
+          const idx = nextInv.findIndex(i => i.id === r.inventoryId);
+          if (idx >= 0) {
+            nextInv[idx] = { ...nextInv[idx], qty: Math.max(0, Math.round((nextInv[idx].qty - r.qty * c.qty) * 100) / 100) };
+            changed = true;
+          }
+        }
+      }
+      if (changed) {
+        saveInventory(nextInv);
+        setInventory(nextInv);
+      }
+    }
+    setDeliveryMeta(prev => ({ ...prev, [o.orderId]: { repartidor: domRepartidor.trim(), cost: domCost.trim() } }));
+    show("Pedido a domicilio creado");
+    setDomCart([]);
+    setDomCustomerName("");
+    setDomCustomerPhone("");
+    setDomCustomerAddress("");
+    setDomRepartidor("");
+    setDomCost("");
   };
 
   const askMaster = (purpose: "creds" | "demo" | "reset") => {
@@ -688,7 +788,27 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
               </VStack>
               {(destination === "domicilio" || destination === "llevar" || destination === "mostrador") && (
                 <VStack gap={2} style={{ marginBottom: 12 }}>
-                  <input className="input" placeholder={destination === "mostrador" ? "Nombre del cliente (opcional)" : "Nombre del cliente"} value={customerName} onChange={e => setCustomerName(e.target.value)} />
+                  <div style={{ position: "relative" }}>
+                  <input className="input" placeholder={destination === "mostrador" ? "Nombre del cliente (opcional)" : "Nombre del cliente o teléfono"} value={customerName} onChange={e => { setCustomerName(e.target.value); setCustomerSuggestionsOpen(true); }} onFocus={() => setCustomerSuggestionsOpen(true)} onBlur={() => window.setTimeout(() => setCustomerSuggestionsOpen(false), 150)} />
+                  {customerSuggestionsOpen && customerSuggestions.length > 0 && (
+                    <div className="card-flat" style={{ position: "absolute", zIndex: 20, left: 0, right: 0, top: "100%", marginTop: 4, maxHeight: 220, overflow: "auto", background: "var(--color-surface)", border: "1px solid var(--color-border)", boxShadow: "0 6px 18px rgba(0,0,0,0.15)" }}>
+                      {customerSuggestions.map(c => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          className="card-flat"
+                          style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 10px", cursor: "pointer", border: "none", borderBottom: "1px solid var(--color-border)" }}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => { setCustomerName(c.name); setCustomerPhone(c.phone || ""); setCustomerAddress(c.address || ""); setCustomerSuggestionsOpen(false); }}
+                        >
+                          <strong>{c.name}</strong>
+                          {c.phone && <span className="muted" style={{ fontSize: "0.8rem" }}> · 📞 {c.phone}</span>}
+                          {c.address && <div className="muted" style={{ fontSize: "0.78rem" }}>📍 {c.address}</div>}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
                   {(destination === "domicilio" || destination === "llevar") && (
                     <input className="input" inputMode="tel" placeholder="Teléfono" value={customerPhone} onChange={e => setCustomerPhone(e.target.value)} />
                   )}
@@ -736,64 +856,89 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
       {tab === "Domicilio" && (
         <VStack gap={3}>
           <Card padding={3}>
-            <Text type="body" weight="semibold">Envíos a domicilio</Text>
-            <Text type="supporting" color="secondary">Gestiona pedidos a domicilio: cliente, dirección, repartidor y costo de envío.</Text>
-          </Card>
-
-          <Card padding={3}>
-            <Text type="body" weight="semibold">Registrar cliente nuevo</Text>
-            <Text type="supporting" color="secondary">Agrega los datos del cliente para usarlos en los envíos.</Text>
-            <div className="grid grid-4" style={{ marginTop: 8 }}>
-              <div>
-                <label className="label">Nombre</label>
-                <input className="input" placeholder="Nombre del cliente" value={cliName} onChange={e => setCliName(e.target.value)} />
+            <Text type="body" weight="semibold">Nuevo pedido a domicilio</Text>
+            <Text type="supporting" color="secondary">Crea un pedido para entrega a domicilio. El cliente se guarda automáticamente si no está registrado.</Text>
+            <div className="grid grid-3" style={{ marginTop: 8 }}>
+              <div style={{ position: "relative" }}>
+                <label className="label">Cliente (nombre o teléfono)</label>
+                <input className="input" placeholder="Nombre o teléfono" value={domCustomerName} onChange={e => { setDomCustomerName(e.target.value); setDomSuggestionsOpen(true); }} onFocus={() => setDomSuggestionsOpen(true)} onBlur={() => window.setTimeout(() => setDomSuggestionsOpen(false), 150)} />
+                {domSuggestionsOpen && domSuggestions.length > 0 && (
+                  <div className="card-flat" style={{ position: "absolute", zIndex: 20, left: 0, right: 0, top: "100%", marginTop: 4, maxHeight: 220, overflow: "auto", background: "var(--color-surface)", border: "1px solid var(--color-border)", boxShadow: "0 6px 18px rgba(0,0,0,0.15)" }}>
+                    {domSuggestions.map(c => (
+                      <button key={c.id} type="button" className="card-flat" style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 10px", cursor: "pointer", border: "none", borderBottom: "1px solid var(--color-border)" }} onMouseDown={(e) => e.preventDefault()} onClick={() => { setDomCustomerName(c.name); setDomCustomerPhone(c.phone || ""); setDomCustomerAddress(c.address || ""); setDomSuggestionsOpen(false); }}>
+                        <strong>{c.name}</strong>
+                        {c.phone && <span className="muted" style={{ fontSize: "0.8rem" }}> · 📞 {c.phone}</span>}
+                        {c.address && <div className="muted" style={{ fontSize: "0.78rem" }}>📍 {c.address}</div>}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
               <div>
-                <label className="label">Teléfono / WhatsApp</label>
-                <input className="input" inputMode="tel" placeholder="Teléfono" value={cliPhone} onChange={e => setCliPhone(e.target.value)} />
+                <label className="label">Teléfono</label>
+                <input className="input" inputMode="tel" placeholder="Teléfono" value={domCustomerPhone} onChange={e => setDomCustomerPhone(e.target.value)} />
               </div>
               <div>
-                <label className="label">Dirección</label>
-                <input className="input" placeholder="Dirección de entrega" value={cliAddress} onChange={e => setCliAddress(e.target.value)} />
-              </div>
-              <div>
-                <label className="label">Notas</label>
-                <input className="input" placeholder="Notas" value={cliNotes} onChange={e => setCliNotes(e.target.value)} />
+                <label className="label">Dirección de entrega</label>
+                <input className="input" placeholder="Dirección" value={domCustomerAddress} onChange={e => setDomCustomerAddress(e.target.value)} />
               </div>
             </div>
-            <HStack gap={2} style={{ marginTop: 12 }}>
-              <Button label="Agregar cliente" variant="primary" onClick={handleAddCustomer} />
+
+            <div style={{ marginTop: 14 }}>
+              <label className="label">Productos</label>
+              <HStack gap={2} style={{ flexWrap: "wrap", marginBottom: 8 }}>
+                <select className="select" style={{ flex: 2, minWidth: 160 }} value={domProduct} onChange={e => setDomProduct(e.target.value)}>
+                  <option value="">Selecciona producto</option>
+                  {products.map(p => <option key={p.name} value={p.name}>{p.icon} {p.name} · ${priceOf(p).toFixed(2)}</option>)}
+                </select>
+                <input className="input" style={{ width: 80 }} inputMode="decimal" placeholder="Cant." value={domQty} onChange={e => setDomQty(e.target.value.replace(/[^0-9]/g, ""))} />
+                <Button label="Agregar" variant="secondary" size="sm" onClick={addDomProduct} />
+              </HStack>
+              {domCart.length === 0 ? (
+                <div className="empty" style={{ padding: 16 }}>Sin productos en el pedido</div>
+              ) : (
+                <VStack gap={1}>
+                  {domCart.map((c, i) => (
+                    <HStack key={i} hAlign="between" vAlign="center" style={{ padding: "6px 10px", background: "var(--color-surface-2)", borderRadius: "var(--radius-sm)" }}>
+                      <Text type="body" size="sm">{c.name} x{c.qty}</Text>
+                      <HStack gap={2} vAlign="center">
+                        <Text type="body" size="sm" weight="semibold">${(c.price * c.qty).toFixed(2)}</Text>
+                        <Button label="✕" icon={<span>✕</span>} variant="ghost" size="sm" isIconOnly onClick={() => removeDom(i)} />
+                      </HStack>
+                    </HStack>
+                  ))}
+                </VStack>
+              )}
+            </div>
+
+            <div className="grid grid-2" style={{ marginTop: 14 }}>
+              <div>
+                <label className="label">Repartidor</label>
+                <input className="input" placeholder="Nombre del repartidor" value={domRepartidor} onChange={e => setDomRepartidor(e.target.value)} />
+              </div>
+              <div>
+                <label className="label">Costo de envío</label>
+                <input className="input" inputMode="decimal" placeholder="0.00" value={domCost} onChange={e => setDomCost(e.target.value.replace(/[^0-9.,]/g, ""))} />
+              </div>
+            </div>
+
+            <HStack gap={2} style={{ marginTop: 14, flexWrap: "wrap", alignItems: "center" }}>
+              <Button label="Crear pedido a domicilio" variant="primary" onClick={createDeliveryOrder} />
+              <Text type="supporting" color="secondary">Total productos: ${domTotal.toFixed(2)}</Text>
             </HStack>
           </Card>
 
           <Card padding={3}>
-            <Text type="body" weight="semibold">Clientes registrados ({customers.length})</Text>
-            <VStack gap={2} style={{ marginTop: 8 }}>
-              {customers.map(c => (
-                <div key={c.id} className="card-flat" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                  <div>
-                    <strong>{c.name}</strong>
-                    <div className="muted" style={{ fontSize: "0.8rem" }}>
-                      {c.phone && `📞 ${c.phone}`} {c.address && `· 📍 ${c.address}`} {c.notes && `· ${c.notes}`}
-                    </div>
-                  </div>
-                  <Button label="Eliminar" variant="destructive" size="sm" onClick={() => deleteCustomer(c.id)} />
-                </div>
-              ))}
-              {customers.length === 0 && <div className="empty" style={{ padding: 20 }}>Sin clientes registrados</div>}
-            </VStack>
-          </Card>
-
-          <Card padding={3}>
             <Text type="body" weight="semibold">Pedidos a domicilio</Text>
-            <Text type="supporting" color="secondary">Asigna el repartidor y el costo de envío. Los pedidos se cobran en Cobros.</Text>
+            <Text type="supporting" color="secondary">Asigna el repartidor y el costo de envío. Los pedidos se cobran con descuento, propina y cambio.</Text>
             <VStack gap={2} style={{ marginTop: 8 }}>
               {orders.filter(o => (o.serviceType || "") === "DOMICILIO").sort((a, b) => b.createdAt - a.createdAt).map(o => {
                 const meta = (deliveryMeta[o.orderId] || { repartidor: "", cost: "" });
+                const costNum = Number((meta.cost || "").replace(",", ".")) || 0;
                 return (
                   <div key={o.orderId} className="card-flat" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                     <HStack hAlign="between" vAlign="center" style={{ flexWrap: "wrap" }}>
-                      <Text type="body" weight="semibold">#{o.orderId.slice(0, 6)} · {o.customerName || "Sin nombre"}</Text>
+                      <Text type="body" weight="semibold">{o.customerName || "Sin nombre"} · {o.createdByName || "Sin nombre"}</Text>
                       <Badge label={statusLabel(o.status)} variant="neutral" />
                     </HStack>
                     <div className="muted" style={{ fontSize: "0.8rem" }}>
@@ -801,7 +946,7 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
                       {o.customerAddress && `· 📍 ${o.customerAddress}`}
                     </div>
                     <div className="muted" style={{ fontSize: "0.8rem" }}>
-                      {o.items.map(i => `${i.name} x${i.qty}`).join(", ")} · Total {orderSubtotal([o]).toFixed(2)}
+                      {o.items.map(i => `${i.name} x${i.qty}`).join(", ")} · Productos ${orderSubtotal([o]).toFixed(2)}{costNum > 0 ? ` · Envío ${costNum.toFixed(2)}` : ""}
                     </div>
                     <div className="grid grid-2" style={{ marginTop: 4 }}>
                       <div>
@@ -814,9 +959,12 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
                       </div>
                     </div>
                     {o.charged ? <Badge label="Cobrado" variant="success" /> : (
-                      <HStack gap={2}>
+                      <HStack gap={2} style={{ flexWrap: "wrap" }}>
                         <Button label="Cobrar" variant="primary" size="sm" onClick={() => openCharge([o], "Cobrar pedido a domicilio")} />
                         <Button label="Imprimir" variant="secondary" size="sm" onClick={() => handlePrintOrders([o])} />
+                        {o.status !== "CANCELADO" && (
+                          <Button label="Cancelar" variant="destructive" size="sm" onClick={() => { if (window.confirm("¿Cancelar este pedido a domicilio?")) updateStatus(o.orderId, "CANCELADO"); }} />
+                        )}
                       </HStack>
                     )}
                   </div>
@@ -871,13 +1019,15 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
                         if (window.confirm(`¿Cancelar la comanda #${o.orderId.slice(0, 6)}?`)) updateStatus(o.orderId, "CANCELADO");
                       }} />
                     )}
-                    {isTableOrder(o) ? (
-                      <Text type="supporting" color="secondary" size="sm">
-                        {o.accountClosed ? "Cuenta cerrada: cobrar en Cobros" : "El mesero debe cerrar la cuenta"}
-                      </Text>
-                    ) : (!o.charged && o.status !== "CANCELADO" ? (
+                    {isTableOrder(o) && o.accountClosed && !o.charged && o.status !== "CANCELADO" && (
                       <Button label="Cobrar" variant="primary" size="sm" onClick={() => openCharge([o], "Cobrar comanda")} />
-                    ) : null)}
+                    )}
+                    {isTableOrder(o) && !o.accountClosed && (
+                      <Text type="supporting" color="secondary" size="sm">El mesero debe cerrar la cuenta</Text>
+                    )}
+                    {!isTableOrder(o) && !o.charged && o.status !== "CANCELADO" && (
+                      <Button label="Cobrar" variant="primary" size="sm" onClick={() => openCharge([o], "Cobrar comanda")} />
+                    )}
                     <Button label="Imprimir" variant="secondary" size="sm" onClick={() => handlePrintOrders([o])} />
                     {o.tableId && (
                       <Button label="Liberar mesa" variant="secondary" size="sm" onClick={() => {
