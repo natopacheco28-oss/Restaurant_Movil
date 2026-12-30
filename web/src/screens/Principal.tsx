@@ -526,6 +526,8 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
     setChargeTarget({ orders: list, title });
   };
   const handleChargeConfirm = async (sale: Sale) => {
+    const chargedOrders = orders.filter(o => (sale.orderIds || []).includes(o.orderId));
+    const tableIds = [...new Set(chargedOrders.filter(isTableOrder).map(o => o.tableId).filter(Boolean))];
     payOrders(sale);
     setChargeTarget(null);
     const cfg = loadPrinterSettings();
@@ -538,6 +540,13 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
       }
     } else {
       show(`Cobrado $${sale.total.toFixed(2)}. Configura la impresora en Ajustes para imprimir.`);
+    }
+    // Tras cobrar una cuenta de mesa, liberar la mesa (cerrarla) para que pueda reutilizarse.
+    if (tableIds.length) {
+      if (window.confirm("Cobro realizado. ¿Liberar la mesa y cerrar la cuenta ahora?")) {
+        for (const tid of tableIds) closeTable(tid);
+        show("Mesa liberada.");
+      }
     }
   };
 
@@ -712,6 +721,7 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
     const open = new Map<string, LanOrder[]>();
     for (const o of orders) {
       if (!isTableOrder(o)) continue;
+      if (o.charged) continue;
       const map = o.accountClosed ? closed : open;
       const key = o.tableId || o.tableName;
       const arr = map.get(key) || [];

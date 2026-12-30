@@ -175,9 +175,19 @@ export function LanProvider({ config, onResetRole, onConfigUpdate, children }: {
             setOrders(prev => prev.map(o => o.orderId === data.orderId ? { ...o, status: data.status, updatedAt: data.updatedAt } : o));
           });
           await addSub("snapshotReceived", (payload: any) => applySnapshot(payload));
-          await addSub("tableAccountClosed", (data: { tableId: string; orderIds: string[]; closedAt: number }) => {
+          await addSub("tableAccountClosed", (data: { tableId: string; orderIds: string[]; closedAt: number; removedOrderIds?: string[]; mergedOrder?: LanOrder }) => {
             const ids = new Set(data.orderIds || []);
-            setOrders(prev => prev.map(o => (ids.has(o.orderId) || o.tableId === data.tableId) ? { ...o, accountClosed: true, accountClosedAt: data.closedAt } : o));
+            const removed = new Set(data.removedOrderIds || []);
+            const merged = data.mergedOrder;
+            setOrders(prev => {
+              let next = prev.filter(o => !removed.has(o.orderId));
+              if (merged) {
+                const idx = next.findIndex(o => o.orderId === merged.orderId);
+                if (idx >= 0) next[idx] = { ...next[idx], ...merged };
+                else next = [...next, merged];
+              }
+              return next.map(o => (ids.has(o.orderId) || o.tableId === data.tableId) ? { ...o, accountClosed: true, accountClosedAt: data.closedAt } : o);
+            });
           });
           await addSub("saleCreated", (data: { sale: Sale; orderIds: string[] }) => {
             const ids = new Set(data.orderIds || []);

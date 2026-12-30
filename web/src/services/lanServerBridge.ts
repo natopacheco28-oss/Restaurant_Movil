@@ -18,7 +18,7 @@ export interface LanServerPlugin {
   addListener(eventName: 'orderReceived', listenerFunc: (data: LanOrder) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(eventName: 'kdsStatusUpdated', listenerFunc: (data: { orderId: string; status: KdsStatus; updatedAt: number }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(eventName: 'snapshotReceived', listenerFunc: (data: unknown) => void): Promise<{ remove: () => Promise<void> }>;
-  addListener(eventName: 'tableAccountClosed', listenerFunc: (data: { tableId: string; orderIds: string[]; closedAt: number }) => void): Promise<{ remove: () => Promise<void> }>;
+  addListener(eventName: 'tableAccountClosed', listenerFunc: (data: { tableId: string; orderIds: string[]; closedAt: number; removedOrderIds?: string[]; mergedOrder?: LanOrder }) => void): Promise<{ remove: () => Promise<void> }>;
   addListener(eventName: 'saleCreated', listenerFunc: (data: { sale: Sale; orderIds: string[] }) => void): Promise<{ remove: () => Promise<void> }>;
 }
 
