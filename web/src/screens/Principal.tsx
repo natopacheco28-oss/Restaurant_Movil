@@ -1623,7 +1623,7 @@ export function Principal({ user, onLogout, onPair, onResetRole, onUserUpdated }
                 </p>
                 <p className="muted" style={{ margin: 0 }}>Para Soporte Técnico o Creación de Aplicaciones a Tu Medida</p>
               </div>
-              <Text type="supporting" color="secondary" size="sm" style={{ marginTop: 22 }}>Versión 1.0.8</Text>
+              <Text type="supporting" color="secondary" size="sm" style={{ marginTop: 22 }}>Versión 2.0.1</Text>
             </Card>
           )}
         </VStack>

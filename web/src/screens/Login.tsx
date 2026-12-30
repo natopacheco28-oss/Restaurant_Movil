@@ -189,6 +189,7 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
             )}
 
             <Text type="supporting" color="secondary" justify="center">Sistema de gestión para restaurantes</Text>
+            <Text type="supporting" color="secondary" size="sm" justify="center" style={{ marginTop: 4, opacity: 0.7 }}>Versión 2.0.1</Text>
           </VStack>
         </Card>
       </VStack>
