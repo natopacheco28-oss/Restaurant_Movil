@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240">
+  <rect width="240" height="240" fill="#FAF6F0"/>
+  <g stroke="#5D4037" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Taco -->
+    <g transform="translate(20, 22) rotate(-12)">
+      <path d="M0 24 A20 20 0 0 1 40 24 Z" fill="#F2CC8F"/>
+      <path d="M5 18 Q12 10 20 16 Q28 10 35 18" fill="#81B29A"/>
+      <circle cx="14" cy="18" r="2" fill="#E07A5F" stroke="none"/>
+      <circle cx="26" cy="17" r="2" fill="#E07A5F" stroke="none"/>
+    </g>
+
+    <!-- Rebanada de pizza -->
+    <g transform="translate(105, 16) rotate(18)">
+      <path d="M18 0 L36 34 Q18 40 0 34 Z" fill="#F2CC8F"/>
+      <path d="M2 31 Q18 36 34 31" fill="none" stroke="#E07A5F" stroke-width="3"/>
+      <circle cx="16" cy="18" r="2.5" fill="#E07A5F" stroke="none"/>
+      <circle cx="23" cy="25" r="2.5" fill="#E07A5F" stroke="none"/>
+    </g>
+
+    <!-- Taza de café -->
+    <g transform="translate(178, 22) rotate(8)">
+      <path d="M0 8 H28 V22 A10 10 0 0 1 18 32 H10 A10 10 0 0 1 0 22 Z" fill="#FFFFFF"/>
+      <path d="M28 12 H34 A5 5 0 0 1 34 22 H28" fill="none"/>
+      <path d="M8 2 Q10 -4 8 -8 M16 2 Q18 -4 16 -8" fill="none" stroke="#81B29A" stroke-width="1.5"/>
+    </g>
+
+    <!-- Hamburguesa -->
+    <g transform="translate(24, 108) rotate(6)">
+      <path d="M0 16 A18 14 0 0 1 36 16 Z" fill="#F2CC8F"/>
+      <rect x="-1" y="16" width="38" height="5" rx="2" fill="#81B29A"/>
+      <rect x="0" y="21" width="36" height="6" rx="2" fill="#A0522D"/>
+      <path d="M2 27 H34 A4 4 0 0 1 30 32 H6 A4 4 0 0 1 2 27 Z" fill="#F2CC8F"/>
+    </g>
+
+    <!-- Aguacate -->
+    <g transform="translate(110, 102) rotate(-20)">
+      <path d="M16 0 C6 0 0 16 0 26 A16 16 0 0 0 32 26 C32 16 26 0 16 0 Z" fill="#81B29A"/>
+      <path d="M16 5 C9 5 5 17 5 25 A11 11 0 0 0 27 25 C27 17 23 5 16 5 Z" fill="#E9EFC0"/>
+      <circle cx="16" cy="26" r="6" fill="#A0522D"/>
+    </g>
+
+    <!-- Dona -->
+    <g transform="translate(178, 106) rotate(-10)">
+      <circle cx="18" cy="18" r="16" fill="#E07A5F"/>
+      <circle cx="18" cy="18" r="5" fill="#FAF6F0"/>
+      <path d="M8 12 L11 10 M24 11 L27 14 M13 28 L17 27" stroke="#FAF6F0" stroke-width="2"/>
+    </g>
+
+    <!-- Tenedor -->
+    <g transform="translate(36, 178) rotate(32)">
+      <path d="M6 0 V12 M12 0 V12 M18 0 V12 M6 12 A6 6 0 0 0 18 12 M12 18 V40" fill="none"/>
+    </g>
+
+    <!-- Croissant -->
+    <g transform="translate(96, 184) rotate(12)">
+      <path d="M2 24 C6 2 34 2 38 24 C28 18 12 18 2 24 Z" fill="#F2CC8F"/>
+      <path d="M12 10 L14 20 M20 8 L20 19 M28 10 L26 20" fill="none"/>
+    </g>
+
+    <!-- Papas fritas -->
+    <g transform="translate(180, 176) rotate(-8)">
+      <rect x="6" y="0" width="5" height="16" rx="1" fill="#F2CC8F"/>
+      <rect x="13" y="-3" width="5" height="19" rx="1" fill="#F2CC8F"/>
+      <rect x="20" y="2" width="5" height="14" rx="1" fill="#F2CC8F"/>
+      <path d="M2 14 H29 L26 36 H5 Z" fill="#E07A5F"/>
+    </g>
+
+    <!-- Destellos y puntitos -->
+    <g fill="#E07A5F" stroke="none">
+      <circle cx="80" cy="40" r="2.5"/>
+      <circle cx="158" cy="70" r="2"/>
+      <circle cx="76" cy="145" r="2.5"/>
+      <circle cx="158" cy="160" r="2"/>
+      <circle cx="85" cy="215" r="2"/>
+    </g>
+    <g fill="#F2CC8F" stroke="none">
+      <path d="M150 28 L152 33 L157 35 L152 37 L150 42 L148 37 L143 35 L148 33 Z"/>
+      <path d="M78 96 L80 100 L84 102 L80 104 L78 108 L76 104 L72 102 L76 100 Z"/>
+      <path d="M222 152 L224 156 L228 158 L224 160 L222 164 L220 160 L216 158 L220 156 Z"/>
+    </g>
+  </g>
+</svg>

@@ -121,28 +121,34 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
   return (
     <div style={{
       minHeight: "100vh",
-      backgroundImage: "url('/login-bg.jpg')",
-      backgroundSize: "cover",
-      backgroundPosition: "center",
-      backgroundRepeat: "no-repeat",
-      position: "relative",
-      overflow: "hidden",
+      width: "100%",
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
-      padding: 16,
+      backgroundColor: "#FAF6F0",
+      backgroundImage: "url('/food-doodle-bg.svg')",
+      backgroundRepeat: "repeat",
+      backgroundSize: "240px 240px",
     }}>
-      {/* dark overlay for contrast */}
-      <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(15,12,40,0.55) 0%, rgba(15,12,40,0.7) 100%)", backdropFilter: "blur(2px)" }} />
+      <div style={{
+        backgroundColor: "rgba(250,246,240,0.8)",
+        backdropFilter: "blur(2px)",
+        width: "100%",
+        minHeight: "100vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+      }}>
 
       <VStack gap={4} style={{ width: "100%", maxWidth: 440, position: "relative", zIndex: 1 }}>
         <VStack gap={2} hAlign="center">
           <RestaurantLogo src={logo || undefined} />
-          <Text type="display-2" weight="bold" style={{ color: "#fff", marginTop: 8 }}>{businessName}</Text>
-          <Text type="body" weight="semibold" style={{ color: "rgba(255,255,255,0.85)" }}>Móvil · Acceso al sistema</Text>
+          <Text type="display-2" weight="bold" style={{ color: "#5D4037", marginTop: 8 }}>{businessName}</Text>
+          <Text type="body" weight="semibold" style={{ color: "#8a6a5a" }}>Móvil · Acceso al sistema</Text>
         </VStack>
 
-        <Card padding={4} style={{ width: "100%", background: "rgba(255,255,255,0.94)", backdropFilter: "blur(10px)", borderRadius: 20, boxShadow: "0 24px 64px rgba(0,0,0,0.4)", border: "1px solid rgba(255,255,255,0.35)" }}>
+        <Card padding={5} style={{ width: "100%", background: "rgba(255,255,255,0.96)", backdropFilter: "blur(14px)", borderRadius: 24, boxShadow: "0 30px 80px rgba(0,0,0,0.45)", border: "1px solid rgba(255,255,255,0.4)" }}>
           <VStack gap={3}>
             {mode === "login" && (
               <VStack gap={3} as="form" onSubmit={handleLogin as any}>
@@ -187,5 +193,6 @@ export function Login({ onLogin }: { onLogin: (u: User) => void }) {
         </Card>
       </VStack>
     </div>
+  </div>
   );
 }
